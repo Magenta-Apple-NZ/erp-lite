@@ -615,23 +615,17 @@ const ShipDocs = (() => {
             ${termsHtml(st)}` };
     }
 
-    // Contract terms on the signed copy. JPS's proforma sets them (read from
-    // their PDF, or typed) and JPS opens the LC on them, so the LC is checked
-    // against them. Editable while the proforma is confirmed: not on the bill.
+    // Contract terms on the signed copy: JPS's own shipment, Bangladesh →
+    // Tauranga (read from their PDF, or typed). Nothing to do with the LC,
+    // which covers Italy → Bangladesh. Editable while the proforma is
+    // confirmed: they aren't on the bill.
     const TERM_FIELDS = [['lastShipmentDate', 'Last date of shipment', 'date'], ['expiryDate', 'Expiry date', 'date'], ['containers', 'Container size', 'text']];
-    const TERM_LC_CHECK = { lastShipmentDate: 'Last date of shipment matches the LC', expiryDate: 'Expiry date matches the LC', containers: 'Container size matches the LC' };
     function termsHtml(st) {
         const c = st.jps?.contract || {};
         const cell = ([k, label, type]) => `<label class="sd-field"><span class="imp-field-label">${esc(label)}</span>
-            <input class="sd-input" data-jpsc="${k}" type="${type}" value="${esc(c[k] || '')}"${type === 'text' ? ` maxlength="120" placeholder="1 x 40' FCL"` : ''}>
-            <span class="sd-term-lc" id="sd-term-lc-${k}">${termLcHtml(st, k)}</span></label>`;
-        return `<h4 class="sd-h4">Contract terms ${info("Printed on the signed copy. JPS opens the LC on these terms, so the LC is checked against them once it's linked. They can be changed after confirming — they aren't on the bill.")} <span class="sd-save" id="sd-terms-savestate"></span></h4>
+            <input class="sd-input" data-jpsc="${k}" type="${type}" value="${esc(c[k] || '')}"${type === 'text' ? ` maxlength="120" placeholder="1 x 40' FCL"` : ''}></label>`;
+        return `<h4 class="sd-h4">Contract terms ${info("JPS's shipment from Bangladesh to Tauranga, printed on the signed copy. The last date of shipment shows on the Overview's Left Bangladesh stage. They can be changed after confirming — they aren't on the bill.")} <span class="sd-save" id="sd-terms-savestate"></span></h4>
             <div class="sd-grid3">${TERM_FIELDS.map(cell).join('')}</div>`;
-    }
-    // The linked LC, where it says something else.
-    function termLcHtml(st, k) {
-        const c = (st.view.lcChecks || []).find(x => x.title === TERM_LC_CHECK[k]);
-        return c && c.ok === false && !c.dismissed ? `<span class="sd-issue"${tipAttr(c.detail)}>! The LC differs</span>` : '';
     }
     // A signed copy printed before the contract terms last changed.
     const termsKey = c => TERM_FIELDS.map(([k]) => String(c?.[k] || '').trim()).join('|');
@@ -895,7 +889,6 @@ const ShipDocs = (() => {
             if (ss) ss.textContent = 'Saving…';
             st.view = await send(base(st.ship.id), 'PATCH', { jpsContract: st.jps.contract });
             const jd = $(st, '#sd-jps-doc'); if (jd) jd.innerHTML = jpsDocHtml(st);
-            for (const [k] of TERM_FIELDS) { const h = $(st, '#sd-term-lc-' + k); if (h) h.innerHTML = termLcHtml(st, k); }
             refreshStatus(st);
             const s2 = $(st, '#sd-terms-savestate'); if (s2) s2.textContent = 'Saved';
         } catch (e) {

@@ -341,7 +341,7 @@ test('MCP shipment_export_docs: read-only view of bales, export invoice and docu
     assert.deepEqual([...env.ORDERS_KV.store.keys()].sort(), [...before.keys()].sort(), 'MCP wrote nothing');
 });
 
-test("JPS's contract terms: the proforma's own, changeable after confirming, the linked LC checked against them", async () => {
+test("JPS's contract terms: the proforma's own, changeable after confirming, never checked against the LC", async () => {
     await uploadBoth();
     await call(confirmApi.onRequestPost, 'POST', '/c');
     const jps = { number: 'JPSE-102/2026', date: '2026-11-20', currency: 'USD', lines: [{ description: 'x', kg: 18130, unitPrice: 1.82, amount: 32996.6 }], total: 32996.6, contract: { lastShipmentDate: '', expiryDate: '', containers: '' } };
@@ -357,8 +357,6 @@ test("JPS's contract terms: the proforma's own, changeable after confirming, the
     assert.deepEqual(v.record.jps.contract, { lastShipmentDate: '2027-06-15', expiryDate: '2027-06-15', containers: "1 x 40' FCL" });
     assert.ok(!v.generation.jpsContract.some(i => /missing/.test(i)), v.generation.jpsContract.join(' · '));
     assert.match(v.record.log[0].action, /JPS contract terms: last shipment 15th June 2027, expiry 15th June 2027, container 1 x 40' FCL/);
-    // the linked LC (latest shipment 31 May, expiry 15 Jun, 1x40 FCL) against them
-    const by = t => v.lcChecks.find(c => c.title === t);
-    assert.deepEqual([by('Last date of shipment matches the LC').ok, by('Expiry date matches the LC').ok, by('Container size matches the LC').ok], [false, true, true]);
+    assert.ok(!v.lcChecks.some(c => /date of shipment|Expiry|Container/i.test(c.title)), 'not checked against the LC');
     assert.equal((await call(recordApi.onRequestPatch, 'PATCH', '/r', { jpsContract: {} })).body.record.jpsConfirmed?.at != null, true);
 });

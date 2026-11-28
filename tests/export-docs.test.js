@@ -8,7 +8,7 @@ import {
     reviewFromPackingExtraction, reviewFromProformaExtraction, runChecks, blockingFailures,
     nextInvoiceNumber, exportInvoiceDefaults, deriveStatus, generationIssues, lcCrossChecks,
     renderPackingList, renderProforma, packingListWorkbookSpec, mergeSettings, missingSettings,
-    hasUnconfirmedChanges, docFilename, SETTINGS_SEED, renderJpsContract, amountInWords, waitsForLc, sameContainers,
+    hasUnconfirmedChanges, docFilename, SETTINGS_SEED, renderJpsContract, amountInWords, waitsForLc,
 } from '../functions/api/import/_exportdocs.js';
 import { buildXlsx, crc32 } from '../functions/api/import/_xlsx.js';
 
@@ -623,20 +623,10 @@ test("Xero tax codes are New Zealand's: settings saved with the UK zero-rated co
     assert.equal(mergeSettings({ xero: { taxTypes: { exportSale: 'NONE' } } }).xero.taxTypes.exportSale, 'NONE', 'a deliberate choice is kept');
 });
 
-test("the LC is checked against JPS's contract terms", () => {
+test("JPS's contract terms are its own shipment's (Bangladesh → Tauranga): printed on the signed copy, never checked against the LC", () => {
     const rec = record43({ jps: JPS_43 });   // 15 Jun / 30 Jun 2027, 1 x 40' FCL and 1 x 20' GP
-    const terms = lc => lcCrossChecks(rec, lc, mergeSettings({})).filter(c => /^(Last date of shipment|Expiry date|Container size) matches the LC$/.test(c.title));
-    const same = { lcNumber: '320126011494', latestShipDate: '2027-06-15', expiryDate: '2027-06-30', goods: { container: "1 X 40 FT FCL AND 1 X 20' GP" } };
-    assert.deepEqual(terms(same).map(c => [c.title, c.ok, c.level]), [
-        ['Last date of shipment matches the LC', true, 'warn'], ['Expiry date matches the LC', true, 'warn'], ['Container size matches the LC', true, 'warn']]);
-    const diff = terms({ ...same, latestShipDate: '2027-05-31', goods: { container: '1x40 FCL' } });
-    assert.deepEqual(diff.filter(c => !c.ok).map(c => c.detail), [
-        "JPS's proforma 15th June 2027; LC (44C) 31st May 2027", "JPS's proforma 1 x 40' FCL and 1 x 20' GP; LC 1x40 FCL"]);
-    assert.deepEqual(terms({ lcNumber: 'X', goods: {} }), [], 'nothing to compare until the LC has them');
-    assert.deepEqual(lcCrossChecks(record43({ jps: { ...JPS_43, contract: {} } }), same, mergeSettings({})).filter(c => /matches the LC$/.test(c.title) && /date of shipment|Expiry|Container/.test(c.title)), [], 'or until the proforma has them');
-    assert.ok(sameContainers("1 x 40' FCL", '1x40ft FCL CONTAINER'));
-    assert.ok(!sameContainers('1x40 FCL', '1x20 FCL'));
-    // the signed copy prints the proforma's own terms, whatever the LC says
+    const lc = { lcNumber: '320126011494', latestShipDate: '2027-02-28', expiryDate: '2027-03-31', goods: { container: '1X40HC' } };
+    assert.deepEqual(lcCrossChecks(rec, lc, mergeSettings({})).filter(c => /date of shipment|Expiry|Container/i.test(c.title)), [], 'the LC covers Italy → Bangladesh');
     const html = renderJpsContract({ record: rec, settings: mergeSettings({}), shipmentNumber: 43 });
     assert.match(html, /Last date of shipment:<\/th><td>15th June 2027/);
     assert.match(html, /Container size:<\/th><td>1 x 40' FCL and 1 x 20' GP/);

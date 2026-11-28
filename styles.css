@@ -7675,8 +7675,6 @@ a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
 .sd-grid4 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .sd-field { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
 .sd-field--btn { justify-content: flex-end; align-items: flex-start; }
-.sd-term-lc:empty { display: none; }
-.sd-term-lc { align-self: flex-start; }
 .lc2-present { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.2rem 0 0.4rem; font-size: 0.8rem; }
 .lc2-present-date { width: auto; }
 .lc2-stage-btn { font-size: 0.68rem; padding: 0; }

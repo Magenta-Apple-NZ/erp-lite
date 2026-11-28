@@ -660,17 +660,6 @@ export function generationIssues({ record, settings, doc, stage = 'draft', shipm
     return out;
 }
 
-// The LC checks on JPS's contract terms, by the term they compare.
-export const LC_TERM_CHECKS = {
-    lastShipmentDate: 'Last date of shipment matches the LC',
-    expiryDate: 'Expiry date matches the LC',
-    containers: 'Container size matches the LC',
-};
-// "1 x 40' FCL" = "1X40 FT FCL" = "1x40 FCL": count, size and type, not spacing or feet marks.
-const containerKey = s => String(s || '').toLowerCase()
-    .replace(/(\d)\s*(ft|feet|foot)\b/g, '$1').replace(/\b(containers?|ft|feet|foot)\b|['’"]/g, '').replace(/[^a-z0-9]/g, '');
-export const sameContainers = (a, b) => containerKey(a) === containerKey(b);
-
 // Compare our figures with the LC linked to this shipment (Letter of Credit
 // tab). Warnings only: the LC is what the bank checks the documents against.
 export function lcCrossChecks(record, lc, settings) {
@@ -691,11 +680,6 @@ export function lcCrossChecks(record, lc, settings) {
     if (Number(g.quantity) > 0) add('Net weight matches the LC quantity', kgEq(g.quantity, t.netKg), `Bales ${fmtKg(t.netKg)} kg; LC ${fmtKg(g.quantity)} ${g.quantityUnit || ''}`);
     if (Number(g.packageCount) > 0) add('Bale count matches the LC', Number(g.packageCount) === t.count, `${t.count} bales; LC ${g.packageCount} ${g.packageType || ''}`);
     if (g.hsCode && settings?.hsCode) add('HS code matches the LC', norm(g.hsCode) === norm(settings.hsCode), `Settings ${settings.hsCode}; LC ${g.hsCode}`);
-    // JPS's proforma sets the contract terms; the LC JPS opens should carry them.
-    const c = record.jps?.contract || {};
-    if (isYmd(c.lastShipmentDate) && isYmd(lc.latestShipDate)) add(LC_TERM_CHECKS.lastShipmentDate, c.lastShipmentDate === lc.latestShipDate, `JPS's proforma ${longDate(c.lastShipmentDate)}; LC (44C) ${longDate(lc.latestShipDate)}`);
-    if (isYmd(c.expiryDate) && isYmd(lc.expiryDate)) add(LC_TERM_CHECKS.expiryDate, c.expiryDate === lc.expiryDate, `JPS's proforma ${longDate(c.expiryDate)}; LC (31D) ${longDate(lc.expiryDate)}`);
-    if (String(c.containers || '').trim() && String(g.container || '').trim()) add(LC_TERM_CHECKS.containers, sameContainers(c.containers, g.container), `JPS's proforma ${c.containers}; LC ${g.container}`);
     // The LC (field 47A) quotes the applicant's numbers; every one printed on
     // our documents must be among them.
     const lcText = [lc.rawText, ...(lc.f47aConditions || []).map(c => c.text)].filter(Boolean).join(' ');
