@@ -1718,18 +1718,63 @@ const Warehouse = (() => {
             return { count: idxs.length, idx: idxs.length ? idxs[idxs.length - 1] : -1 };
         }
 
-        // Real dates for stages, from the shipment's linked LC.
-        function stageEvidence(milestones, lc) {
+        // Real dates for stages from the linked LC: its issue date for LC
+        // ready, its shipment date (the B/L on-board date) for Shipped.
+        // (Document dates such as our proforma's aren't stage events.)
+        const STAGE_RE = { ready: /lc.*ready/i, shipped: /shipped|left italy/i, presented: /lc.*present|presented/i, leftBd: /left bangladesh/i };
+        function stageEvidence(milestones, lc, xd) {
             const out = {};
-            if (!lc) return out;
-            const lcName = 'LC ' + (lc.lcNumber || '');
+            const lcName = lc ? 'LC ' + (lc.lcNumber || '') : '';
             milestones.forEach((m, i) => {
-                if (/lc.*ready/i.test(m.label) && ISO_DAY.test(lc.issuedDate || '')) {
-                    out[i] = { date: lc.issuedDate, text: 'LC issued ' + stageDay(lc.issuedDate), tip: lcName + ' was issued on ' + stageDay(lc.issuedDate) + ' (Letter of Credit tab).' };
-                } else if (/shipped|left italy/i.test(m.label) && ISO_DAY.test(lc.shipmentDate || '')) {
-                    out[i] = { date: lc.shipmentDate, text: 'Shipped ' + stageDay(lc.shipmentDate) + ' (LC)', tip: 'Shipment date recorded on ' + lcName + ' (Letter of Credit tab).' };
+                if (STAGE_RE.ready.test(m.label) && lc && ISO_DAY.test(lc.issuedDate || '')) {
+                    out[i] = { date: lc.issuedDate, says: 'LC says', text: 'LC issued ' + stageDay(lc.issuedDate), tip: lcName + ' was issued on ' + stageDay(lc.issuedDate) + ' (Letter of Credit tab).' };
+                } else if (STAGE_RE.shipped.test(m.label) && lc && ISO_DAY.test(lc.shipmentDate || '')) {
+                    out[i] = { date: lc.shipmentDate, says: 'LC says', text: 'Shipped ' + stageDay(lc.shipmentDate) + ' (LC)', tip: 'Shipment date recorded on ' + lcName + ' (Letter of Credit tab).' };
                 }
             });
+            return out;
+        }
+
+        // Deadlines the documents set. The LC (Italy → Bangladesh): its latest
+        // date of shipment (44C) on Shipped, and on LC presented the earlier of
+        // shipment + 21 days and its expiry (31D). JPS's proforma (Bangladesh →
+        // Tauranga): its last date of shipment on Left Bangladesh.
+        function stageDeadlines(milestones, lc, xd, today) {
+            const out = {};
+            const c = (xd && xd.record && xd.record.jps && xd.record.jps.contract) || {};
+            const fromLc = (v, field) => ISO_DAY.test(v || '') ? { date: v, from: 'LC ' + (lc.lcNumber || '') + ' (' + field + ')' } : null;
+            const latest = fromLc(lc && lc.latestShipDate, '44C');
+            const expiry = fromLc(lc && lc.expiryDate, '31D');
+            const jpsShip = ISO_DAY.test(c.lastShipmentDate || '') ? { date: c.lastShipmentDate, from: "JPS's proforma invoice (Export documents, step 3)" } : null;
+            const days = (a, b) => Math.round((dayTs(b) - dayTs(a)) / 86400000);
+            const judge = (m, d) => m.done ? (m.date && m.date > d ? 'late' : 'met')
+                : today > d ? 'late' : m.date && m.date > d ? 'risk' : days(today, d) <= 21 ? 'due' : 'plain';
+            const iShip = milestones.findIndex(m => STAGE_RE.shipped.test(m.label));
+            const iPres = milestones.findIndex(m => STAGE_RE.presented.test(m.label));
+            const iLeftBd = milestones.findIndex(m => STAGE_RE.leftBd.test(m.label));
+            const shipBy = (i, dl) => {
+                const m = milestones[i], st = judge(m, dl.date), d = stageDay(dl.date);
+                const text = { met: 'Latest shipment ' + d + ' ✓', late: m.done ? 'After the latest shipment date (' + d + ')' : 'Latest shipment date was ' + d,
+                    risk: 'Ship by ' + d + ' — projected after it', due: 'Ship by ' + d, plain: 'Ship by ' + d }[st];
+                out[i] = { state: st, text, tip: 'Latest date of shipment, from ' + dl.from + '.' };
+            };
+            if (iShip >= 0 && latest) shipBy(iShip, latest);
+            if (iLeftBd >= 0 && jpsShip) shipBy(iLeftBd, jpsShip);
+            if (iPres >= 0) {
+                const sm = iShip >= 0 ? milestones[iShip] : null;
+                const shipped = sm && sm.done && ISO_DAY.test(sm.date || '') ? sm.date : lc && ISO_DAY.test(lc.shipmentDate || '') ? lc.shipmentDate : '';
+                const n = Number(lc && lc.presentationDays) || 21;
+                const by = shipped ? addDaysIso(shipped, n) : '';
+                const dl = by && (!expiry || by <= expiry.date) ? by : expiry ? expiry.date : '';
+                if (dl) {
+                    const m = milestones[iPres], st = judge(m, dl), d = stageDay(dl);
+                    const text = { met: 'Presented in time (by ' + d + ')', late: m.done ? 'After the deadline (' + d + ')' : 'Deadline was ' + d,
+                        risk: 'Present by ' + d + ' — projected after it', due: 'Present by ' + d, plain: 'Present by ' + d }[st];
+                    const tip = (by ? n + ' days after shipment (' + stageDay(shipped) + ')' : 'Not shipped yet, so only the expiry')
+                        + (expiry ? (by ? ', and before the LC expires ' : ': the LC expires ') + stageDay(expiry.date) + ' (' + expiry.from + ')' : '') + '.';
+                    out[iPres] = { state: st, text, tip };
+                }
+            }
             return out;
         }
 
@@ -1738,15 +1783,72 @@ const Warehouse = (() => {
         function cachedLinkedLc(shipId) {
             return lcListCache ? (lcListCache.lcs.find(l => l.linkedShipmentId === shipId) || null) : null;
         }
-        async function linkedLcFor(shipId) {
-            if (!lcListCache || Date.now() - lcListCache.at > 60000) {
+        async function linkedLcFor(shipId, fresh = false) {
+            if (fresh || !lcListCache || Date.now() - lcListCache.at > 60000) {
                 const data = await fetch('/api/lc').then(r => r.ok ? r.json() : null).catch(() => null);
                 lcListCache = { at: Date.now(), lcs: (data && data.lcs) || [] };
             }
             return cachedLinkedLc(shipId);
         }
 
-        function buildStageTimelineV3(s, milestones, evidence = {}) {
+        // The shipment's Export documents view, kept briefly for redraws.
+        const docsViewCache = new Map();
+        const cachedDocsView = shipId => (docsViewCache.get(shipId) || {}).view || null;
+        async function docsViewFor(shipId, fresh = false) {
+            const c = docsViewCache.get(shipId);
+            if (!fresh && c && Date.now() - c.at < 30000) return c.view;
+            const view = await fetch('/api/import/export-docs/' + encodeURIComponent(shipId)).then(r => r.ok ? r.json() : null).catch(() => null);
+            docsViewCache.set(shipId, { at: Date.now(), view });
+            return view;
+        }
+        // Shipments whose Overview changed from another tab (redrawn when it's opened).
+        const staleOverview = new Set();
+
+        // Overview bits that come from the documents.
+        function shipRefsHtml(lc, xd) {
+            const ei = xd && xd.record && xd.record.exportInvoice;
+            const parts = [];
+            if (ei && ei.numberConfirmed && ei.number) parts.push(`<button type="button" class="ship-ref" data-open-tab="docs" data-tip="Export documents · ${escHtml(xd.statusLabel || '')}">Proforma ${escHtml(ei.number)}</button>`);
+            if (lc && lc.lcNumber) parts.push(`<button type="button" class="ship-ref" data-open-tab="lc" data-tip="Letter of Credit${lc.issuedDate ? ' · issued ' + escHtml(stageDay(lc.issuedDate)) : ''}">LC ${escHtml(lc.lcNumber)}</button>`);
+            return parts.length ? ' &middot; ' + parts.join(' &middot; ') : '';
+        }
+        function docsSyncHtml(s, xd) {
+            const plan = xd && xd.costPlanApplies && xd.costPlan;
+            if (!plan || !(plan.changes || []).length) return '';
+            const n = plan.changes.length;
+            return `<div class="ship-docs-sync">
+                <div class="ship-docs-sync-hd"><strong>The export documents change ${n} line${n === 1 ? '' : 's'}</strong>
+                    <button type="button" class="btn-primary btn-sm ship-docs-apply" data-ship-id="${escHtml(s.id)}">Update from documents</button>
+                    <button type="button" class="btn-link ship-ref" data-open-tab="docs">Review</button></div>
+                <ul>${plan.changes.map(c => `<li data-tip="From ${escHtml(c.source)}">${escHtml(c.label)}: <span class="ship-docs-from">${escHtml(c.from)}</span> → <strong>${escHtml(c.to)}</strong></li>`).join('')}</ul>
+            </div>`;
+        }
+        function weightsSrcHtml(s, xd) {
+            const t = xd && xd.record && xd.record.confirmed && xd.confirmedTotals;
+            if (!t || !t.count) return '';
+            const k = v => Math.round(v || 0).toLocaleString('en-NZ');
+            const same = Math.round(s.whiteRawKg || 0) === Math.round(t.whiteKg) && Math.round(s.colourRawKg || 0) === Math.round(t.colouredKg);
+            return same
+                ? `<span class="ship-src" data-tip="White ${k(t.whiteKg)} kg and coloured ${k(t.colouredKg)} kg, as confirmed in Export documents step 1.">From the ${t.count} confirmed bales</span>`
+                : `<span class="ship-src ship-src--diff" data-tip="Export documents step 1 confirmed white ${k(t.whiteKg)} kg and coloured ${k(t.colouredKg)} kg. Update from documents (Cost Breakdown) sets them.">! Not the ${t.count} confirmed bales</span>`;
+        }
+        const shipMilestones = s => (s.milestones || []).map(m => m.label === 'Order placed' ? { ...m, label: 'Start LC' } : m);
+        // Draw the documents' parts of the Overview: cached first, then fresh.
+        function fillOverviewDocs(s, lc, xd) {
+            const ms = shipMilestones(s);
+            const set = (sel, html) => { const el = body.querySelector(sel); if (el && el.dataset.k !== html) { el.innerHTML = html; el.dataset.k = html; } };
+            set('#ship-tl-wrap', buildStageTimelineV3(s, ms, stageEvidence(ms, lc, xd), stageDeadlines(ms, lc, xd, nzTodayIso())));
+            set('#ship-refs', shipRefsHtml(lc, xd));
+            set('#ship-docs-sync', docsSyncHtml(s, xd));
+            set('#ship-weights-src', weightsSrcHtml(s, xd));
+        }
+        function refreshOverviewDocs(s, fresh = false) {
+            Promise.all([linkedLcFor(s.id, fresh), docsViewFor(s.id, fresh)]).then(([lc, xd]) => {
+                if (currentDetailShipId === s.id) fillOverviewDocs(s, lc, xd);
+            });
+        }
+
+        function buildStageTimelineV3(s, milestones, evidence = {}, deadlines = {}) {
             if (!milestones.length) {
                 return '<p class="wh-empty" style="margin:0">No stages yet — click + Add to create one.</p>';
             }
@@ -1803,7 +1905,7 @@ const Warehouse = (() => {
                         : `<span class="ship-tl-state ship-tl-state--done">✓ Done</span>`;
                     if (ev && ev.date !== m.date) {
                         line += `<button type="button" class="ship-tl-use" data-ship-id="${sid}" data-idx="${i}" data-date="${escHtml(ev.date)}"
-                            data-tip="${escHtml(ev.tip)} Click to use that date.">LC says ${escHtml(stageDay(ev.date))}</button>`;
+                            data-tip="${escHtml(ev.tip)} Click to use that date.">${escHtml(ev.says || 'LC says')} ${escHtml(stageDay(ev.date))}</button>`;
                     }
                 } else if (ev) {
                     line = `<button type="button" class="ship-tl-use ship-tl-use--tick" data-ship-id="${sid}" data-idx="${i}" data-date="${escHtml(ev.date)}"
@@ -1817,6 +1919,8 @@ const Warehouse = (() => {
                 } else {
                     line = `<span class="ship-tl-state">Expected</span>`;
                 }
+                const dl = deadlines[i];
+                if (dl) line += `<span class="ship-tl-due ship-tl-due--${dl.state}" data-tip="${escHtml(dl.tip)}">${escHtml(dl.text)}</span>`;
                 const toggleTip = st === 'done'
                     ? (states[i].implied ? 'Click to tick it' : 'Ticked. Click to untick (stages after it untick too)')
                     : 'Click to tick as done (stages before it tick too)' + (last ? '. This books the stock in' : '');
@@ -1891,10 +1995,8 @@ const Warehouse = (() => {
 
             // Display labels: legacy shipments stored 'Order placed' as the
             // anchor; surface as 'Start LC' to match current taxonomy.
-            const STAGE_LABEL_RENAMES = { 'Order placed': 'Start LC' };
-            const milestones = (s.milestones || []).map(m =>
-                STAGE_LABEL_RENAMES[m.label] ? { ...m, label: STAGE_LABEL_RENAMES[m.label] } : m
-            );
+            const milestones = shipMilestones(s);
+            const lc0 = cachedLinkedLc(s.id), xd0 = cachedDocsView(s.id);
 
             const fmtKg = v => (v || 0).toLocaleString('en-NZ', { maximumFractionDigits: 0 });
             const catchUp = stageCatchUp(milestones, nzTodayIso());
@@ -1921,7 +2023,7 @@ const Warehouse = (() => {
                     <div class="ship-detail-main">
                         <div class="ship-detail-hdr">
                             <h1 class="ship-detail-title">Shipment #${s.seq}${s.campaign ? ' — ' + escHtml(s.campaign) : ''}</h1>
-                            <p class="ship-detail-meta">${ymLabel(s.ym)} &middot; ${fmtKg(d.netKg)} kg net &middot; ${d.yieldPct.toFixed(1)}% yield</p>
+                            <p class="ship-detail-meta">${ymLabel(s.ym)} &middot; ${fmtKg(d.netKg)} kg net &middot; ${d.yieldPct.toFixed(1)}% yield<span id="ship-refs">${shipRefsHtml(lc0, xd0)}</span></p>
                         </div>
 
                         ${(() => {
@@ -1975,7 +2077,7 @@ const Warehouse = (() => {
                                     <button class="btn-link ship-tl-cfg-toggle" type="button" title="Edit default gaps between stages">Defaults</button>
                                 </div>
                             </div>
-                            <div id="ship-tl-wrap">${buildStageTimelineV3(s, milestones, stageEvidence(milestones, cachedLinkedLc(s.id)))}</div>
+                            <div id="ship-tl-wrap">${buildStageTimelineV3(s, milestones, stageEvidence(milestones, lc0, xd0), stageDeadlines(milestones, lc0, xd0, nzTodayIso()))}</div>
                             ${buildStageDefaultsPanel(config)}
                         </div>
 
@@ -1986,6 +2088,7 @@ const Warehouse = (() => {
                                 <button class="btn-link ship-ld-toggle" type="button" title="Edit the default values new shipments start with">Defaults</button>
                             </div>
                             ${buildLineDefaultsPanel(config, s)}
+                            <div id="ship-docs-sync">${docsSyncHtml(s, xd0)}</div>
                             <div class="ship-add-cost-form" data-ship-id="${escHtml(s.id)}" hidden>
                                 <div class="ship-add-cost-fields">
                                     <select class="ship-add-cost-section">
@@ -2018,7 +2121,7 @@ const Warehouse = (() => {
                         </div>
 
                         <div class="ship-det-section">
-                            <div class="ship-det-hd"><h3 class="ship-det-title">Net Weight Breakdown</h3></div>
+                            <div class="ship-det-hd"><h3 class="ship-det-title">Net Weight Breakdown</h3><span id="ship-weights-src">${weightsSrcHtml(s, xd0)}</span></div>
                             ${(() => {
                                 const wasteKg = whiteWasteKg + colourWasteKg;
                                 return `<div class="ship-yield-bar" title="Net ${fmtKg(d.netKg)} kg → Yield ${fmtKg(d.yieldKg)} kg (${d.yieldPct.toFixed(1)}%)">
@@ -2074,15 +2177,10 @@ const Warehouse = (() => {
             if (typeof initCharts === 'function') initCharts(body);
             wireShipTabs(s, opts);
 
-            // Fill in the LC's dates once the LC list arrives (cached after
-            // the first load, so re-renders draw them straight away).
-            const shownEvidence = JSON.stringify(stageEvidence(milestones, cachedLinkedLc(s.id)));
-            linkedLcFor(s.id).then(lc => {
-                const ev = stageEvidence(milestones, lc);
-                if (currentDetailShipId !== s.id || JSON.stringify(ev) === shownEvidence) return;
-                const wrap = body.querySelector('#ship-tl-wrap');
-                if (wrap) wrap.innerHTML = buildStageTimelineV3(s, milestones, ev);
-            });
+            // The documents' dates, deadlines and cost changes: drawn from the
+            // cache above, then again once the LC list and the Export
+            // documents view arrive.
+            refreshOverviewDocs(s);
         }
 
         // Tabs on a shipment's detail: Overview · Export documents · Letter
@@ -2090,6 +2188,14 @@ const Warehouse = (() => {
         // PDFs → bales → Enviroware packing list + proforma); see shipdocs.js.
         function wireShipTabs(s, opts = {}) {
             const open = tab => {
+                if (tab === 'overview' && s.schema === 3) {
+                    // Changed from Export documents or the LC tab: redraw it.
+                    if (staleOverview.delete(s.id)) {
+                        const cur = (config.shipments || []).find(x => x.id === s.id);
+                        if (cur) return renderShipDetail(cur);
+                    }
+                    refreshOverviewDocs(s, true);
+                }
                 body.querySelectorAll('.ship-detail-tab').forEach(b => b.classList.toggle('ship-detail-tab--active', b.dataset.tab === tab));
                 body.querySelectorAll('.ship-tab-panel').forEach(p => { p.hidden = p.id !== 'ship-tab-' + tab; });
                 const panel = body.querySelector('#ship-tab-' + tab);
@@ -2100,7 +2206,7 @@ const Warehouse = (() => {
                     // Only V3 shipments carry white / coloured raw kg that the
                     // confirmed bales can replace; V2 weights are left alone.
                     ShipDocs.renderPanel(panel, s, {
-                        applyShipPatch: s.schema === 3 ? p => applyShipPatch(s.id, p) : null,
+                        applyShipPatch: s.schema === 3 ? p => applyShipPatch(s.id, p, { redraw: false }) : null,
                         openTab: t => open(t),
                     });
                 }
@@ -2114,7 +2220,9 @@ const Warehouse = (() => {
         // export rate, the JPS invoice and Xero payments set cost-line rates,
         // actual NZD and paid flags. Saved through the same whole-list POST as
         // every other shipment edit so this view's copy never goes stale.
-        async function applyShipPatch(shipId, patch) {
+        // opts.redraw false (from the Export documents tab): save without
+        // redrawing; the Overview redraws when it is next opened.
+        async function applyShipPatch(shipId, patch, opts = {}) {
             const ship = (config.shipments || []).find(x => x.id === shipId);
             if (!ship) throw new Error('Shipment not found');
             if (patch.whiteRawKg  != null) ship.whiteRawKg  = Number(patch.whiteRawKg)  || 0;
@@ -2129,7 +2237,9 @@ const Warehouse = (() => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ shipments: config.shipments, stageDefaults: config.stageDefaults, lineDefaults: config.lineDefaults || null }),
             });
-            if (currentDetailShipId === shipId) renderShipDetail(ship, { tab: 'docs' });
+            docsViewCache.delete(shipId);
+            if (opts.redraw === false) { staleOverview.add(shipId); return; }
+            if (currentDetailShipId === shipId) renderShipDetail(ship, { tab: opts.tab || 'docs' });
         }
 
         // Letter of Credit tab: the shipment's LC as steps 6–10, carrying on
@@ -2138,7 +2248,16 @@ const Warehouse = (() => {
             if (typeof LC === 'undefined') { panel.innerHTML = '<p class="ship-lc-err">Could not load the LC view.</p>'; return; }
             LC.renderShipmentTab(panel, s, {
                 openTab: tab => body.querySelector(`.ship-detail-tab[data-tab="${tab}"]`)?.click(),
+                stageAction: (kind, date) => tickStageFor(s.id, kind, date, 'lc'),
             });
+        }
+
+        // The LC tab ticks the Overview's Shipped or LC presented stage on a date.
+        async function tickStageFor(shipId, kind, date, tab) {
+            const ship = (config.shipments || []).find(x => x.id === shipId);
+            const idx = ((ship && ship.milestones) || []).findIndex(m => STAGE_RE[kind] && STAGE_RE[kind].test(m.label || ''));
+            if (idx < 0) { showToast('This shipment has no such stage on its Overview'); return; }
+            await setStageDone(shipId, idx, true, ISO_DAY.test(date || '') ? { [idx]: date } : {}, { tab });
         }
 
         function renderShipDetailNew(s, opts = {}) {
@@ -3177,7 +3296,7 @@ const Warehouse = (() => {
         // date }, from the LC) override a stage's own. A changed date moves
         // the projected dates after it; the arrival month follows the last
         // stage.
-        async function setStageDone(shipId, idx, done, dates = {}) {
+        async function setStageDone(shipId, idx, done, dates = {}, view = {}) {
             const ship = (config.shipments || []).find(x => x.id === shipId);
             const ms = ship && ship.milestones;
             if (!ms || !ms[idx]) return;
@@ -3186,6 +3305,13 @@ const Warehouse = (() => {
             if (!done && idx < last && ms[last].done
                 && !confirm(`Unticking "${ms[idx].label}" also unticks the stages after it, including "${ms[last].label}", which takes this shipment's stock back out. Continue?`)) return;
             const before = ms[idx].date;
+            // Earlier stages ticked along with this one take the LC's dates
+            // where it has them (issued → LC ready, shipped → Shipped).
+            if (done) {
+                const ev = stageEvidence(ms, cachedLinkedLc(shipId), null);
+                dates = { ...dates };
+                for (let i = 0; i < idx; i++) if (ev[i] && !(i in dates)) dates[i] = ev[i].date;
+            }
             let next = ms.map((m, i) => {
                 if (done && i <= idx) {
                     if (dates[i] && (!m.done || i === idx)) return { ...m, done: true, date: dates[i] };
@@ -3201,10 +3327,11 @@ const Warehouse = (() => {
                 const arrival = next[next.length - 1]?.date;
                 return { ...s, milestones: next, ...(s.schema === 3 && arrival ? { ym: arrival.slice(0, 7) } : {}) };
             });
-            await costSave();
+            await costSave(view);
         }
 
-        async function costSave() {
+        // view: { tab } to reopen after the redraw (default the Overview).
+        async function costSave(view = {}) {
             try {
                 await api('/api/import/forecast', {
                     method: 'POST',
@@ -3213,7 +3340,7 @@ const Warehouse = (() => {
                 });
                 if (currentDetailShipId) {
                     const updated = config.shipments.find(sh => sh.id === currentDetailShipId);
-                    if (updated) renderShipDetail(updated);
+                    if (updated) renderShipDetail(updated, view);
                 } else {
                     rebuild();
                 }
@@ -3548,7 +3675,23 @@ const Warehouse = (() => {
                 return;
             }
 
-            // A date from the linked LC → tick the stage on that date.
+            // Overview ← Export documents: apply the cost plan, or open a tab.
+            const docsApply = e.target.closest('.ship-docs-apply');
+            if (docsApply) {
+                const plan = (cachedDocsView(docsApply.dataset.shipId) || {}).costPlan;
+                if (!plan || !(plan.changes || []).length) return;
+                docsApply.disabled = true; docsApply.textContent = 'Updating…';
+                try { await applyShipPatch(docsApply.dataset.shipId, plan.patch, { tab: 'overview' }); showToast('Updated from the export documents'); }
+                catch (err) { showToast('Could not update: ' + err.message); docsApply.disabled = false; docsApply.textContent = 'Update from documents'; }
+                return;
+            }
+            const refBtn = e.target.closest('.ship-ref[data-open-tab]');
+            if (refBtn) {
+                body.querySelector(`.ship-detail-tab[data-tab="${refBtn.dataset.openTab}"]`)?.click();
+                return;
+            }
+
+            // A date from the documents → tick the stage on that date.
             const useBtn = e.target.closest('.ship-tl-use');
             if (useBtn) {
                 const idx = parseInt(useBtn.dataset.idx);
@@ -3562,7 +3705,7 @@ const Warehouse = (() => {
             if (catchUpBtn) {
                 const { shipId } = catchUpBtn.dataset;
                 const ship = (config.shipments || []).find(x => x.id === shipId);
-                const ev = stageEvidence((ship && ship.milestones) || [], cachedLinkedLc(shipId));
+                const ev = stageEvidence((ship && ship.milestones) || [], cachedLinkedLc(shipId), cachedDocsView(shipId));
                 const dates = Object.fromEntries(Object.entries(ev).map(([i, x]) => [i, x.date]));
                 await setStageDone(shipId, parseInt(catchUpBtn.dataset.idx), true, dates);
                 return;

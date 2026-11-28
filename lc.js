@@ -950,10 +950,14 @@ const LC = (() => {
         return [...STANDARD_CONDITIONS, ...general];
     }
 
-    // The shipment's "LC presented" stage (Overview), when it is ticked.
+    // The shipment's "LC presented" / "Shipped" stages (Overview), when ticked.
     function presentedFrom(ship) {
         const m = ((ship && ship.milestones) || []).find(x => /lc.*present|presented/i.test(x.label || ''));
         return m && m.done ? { date: m.date || '' } : null;
+    }
+    function shippedFrom(ship) {
+        const m = ((ship && ship.milestones) || []).find(x => /shipped|left italy/i.test(x.label || ''));
+        return m && m.done && /^\d{4}-\d{2}-\d{2}$/.test(m.date || '') ? { date: m.date } : null;
     }
 
     // Status of steps 6–10: { kind: done | attention | open | waiting, text, tip }.
@@ -990,8 +994,8 @@ const LC = (() => {
         const docsDone = [7, 8, 9].every(k => s[k].kind === 'done');
         if (!read) s[10] = { kind: 'waiting', text: 'Waiting for the LC' };
         else if (ctx.presented) s[10] = { kind: 'done', text: 'Presented' + (ctx.presented.date ? ' ' + dayLabel(ctx.presented.date) : ''), tip: "From the shipment's LC presented stage on the Overview." };
-        else if (lc.expiryDate && today > lc.expiryDate) s[10] = { kind: 'attention', text: 'LC expired ' + dayLabel(lc.expiryDate), tip: ctx.embedded ? "If it was presented in time, tick LC presented on the Overview." : '' };
-        else if (docsDone && condDone === conds.length) s[10] = { kind: 'open', text: 'Ready to present', tip: ctx.embedded ? 'Tick LC presented on the Overview once ANZ has the documents.' : '' };
+        else if (lc.expiryDate && today > lc.expiryDate) s[10] = { kind: 'attention', text: 'LC expired ' + dayLabel(lc.expiryDate), tip: ctx.embedded ? "If it was presented in time, mark it presented below with the date it went to ANZ." : '' };
+        else if (docsDone && condDone === conds.length) s[10] = { kind: 'open', text: 'Ready to present', tip: ctx.embedded ? 'Mark it presented below once ANZ has the documents.' : '' };
         else s[10] = { kind: 'open', text: `${condDone} of ${conds.length} conditions confirmed`, tip: docsDone ? '' : 'Steps 7–9 also need every document checked.' };
         return s;
     }
@@ -1022,10 +1026,14 @@ const LC = (() => {
         const expNote = !exp ? '' : pres ? '' : today > exp ? 'expired' : countdown(exp);
         return `<div class="lc2-dates">
             ${cell('Issued', lc.issuedDate, 'met', '', 'Date of issue (LC field 31C). No document may be dated before it.')}
-            <label class="lc2-date lc2-date--${ship ? 'met' : 'plain'}"${tipA("The bill of lading's on-board date. The 21-day deadlines run from it.")}>
+            <label class="lc2-date lc2-date--${ship ? 'met' : 'plain'}"${tipA(ctx.shipFromStage
+                ? "From the Shipped stage ticked on the Overview. Enter the bill of lading's on-board date here if it differs. The 21-day deadlines run from it."
+                : "The bill of lading's on-board date. The 21-day deadlines run from it.")}>
                 <span class="lc2-date-l">Shipped</span>
                 <input type="date" class="lc2-date-in" id="lc-shipdate" value="${escA(ship)}">
-                <span class="lc2-date-n">${ship ? '' : lc.estimatedShipDate ? 'expected ' + esc(dayLabel(lc.estimatedShipDate)) : 'on-board date'}</span>
+                <span class="lc2-date-n">${ctx.shipFromStage ? 'from the Overview'
+                    : ship && ctx.stageAction && !ctx.shipped ? '<button type="button" class="btn-link lc2-stage-btn" data-lc-stage="shipped">Tick Shipped on the Overview</button>'
+                    : ship ? '' : ctx.shipPlanned ? 'expected ' + esc(dayLabel(ctx.shipPlanned)) + ' (Overview)' : lc.estimatedShipDate ? 'expected ' + esc(dayLabel(lc.estimatedShipDate)) : 'on-board date'}</span>
             </label>
             ${cell('Latest shipment', latest, latestState, latestNote, 'Latest date of shipment (LC field 44C).')}
             ${cell('Present by', by, byState, byNote, `Documents to ANZ, and the notices in step 9, within ${Number(lc.presentationDays) || 21} days of shipment.`)}
@@ -1142,8 +1150,14 @@ const LC = (() => {
         const conds = lcConditions(lc);
         const checks = lc.condChecks || {};
         const done = conds.filter(c => checks[c.id]).length;
+        const canMark = ctx.stageAction && lcIsRead(lc) && !ctx.presented;
         return { n: 10, title: LC_STEPS[10], stat: s[10],
-            info: "Confirm the LC's general conditions, print the checklist and covering letter, and take the originals to ANZ with its claim form." + (ctx.embedded ? " Tick LC presented on the Overview when it's done." : ''),
+            info: "Confirm the LC's general conditions, print the checklist and covering letter, and take the originals to ANZ with its claim form." + (ctx.embedded ? " Mark it presented once ANZ has them: that ticks LC presented on the Overview." : ''),
+            always: canMark ? `<div class="lc2-present">
+                <span class="sd-muted">Presented to ANZ on</span>
+                <input type="date" class="sd-input lc2-present-date" id="lc-presented-date" value="${escA(nzToday())}">
+                <button type="button" class="btn-secondary btn-sm" id="lc-presented-btn"${tipA('Ticks LC presented on the Overview on this date (and any earlier stages not yet ticked)')}>Mark presented</button>
+            </div>` : '',
             meta: `<span class="sd-muted" id="lc-cond-count">${done} of ${conds.length} conditions</span>`,
             actions: `<span class="lc-claimform-wrap" id="lc-claimform-wrap">${claimFormControl(lc)}</span>
                 <button class="btn-secondary btn-sm" id="lc-print-checklist-btn" type="button"${tipA('Copy counts per document, and the covering letter to ANZ')}>Print checklist</button>`,
@@ -1300,8 +1314,18 @@ const LC = (() => {
         const xd = opts.embedded && opts.ship
             ? await apiFetch('/api/import/export-docs/' + encodeURIComponent(opts.ship.id)).catch(() => null)
             : null;
+        // Shipped: the LC's own date (the B/L on-board date entered in step 6),
+        // else the Shipped stage ticked on the Overview — read through, never
+        // saved to the LC unless it is entered here.
+        const shipped = opts.embedded ? shippedFrom(opts.ship) : null;
+        const shipStage = opts.embedded ? ((opts.ship && opts.ship.milestones) || []).find(x => /shipped|left italy/i.test(x.label || '')) : null;
+        const shipFromStage = !lc.shipmentDate && !!shipped;
+        if (shipFromStage) lc.shipmentDate = shipped.date;
         const ctx = {
             lc, xd, ship: opts.ship || null, presented: opts.embedded ? presentedFrom(opts.ship) : null,
+            shipped, shipFromStage, stageAction: (opts.embedded && opts.stageAction) || null,
+            // The Overview's projected Shipped date, while it isn't ticked.
+            shipPlanned: shipStage && !shipStage.done && /^\d{4}-\d{2}-\d{2}$/.test(shipStage.date || '') ? shipStage.date : '',
             embedded: !!opts.embedded, openTab: opts.openTab || null,
             onUnlinked: opts.onUnlinked || null,
             reload: () => renderDetail(container, id, opts),
@@ -1325,7 +1349,7 @@ const LC = (() => {
         }
         const linked = (lcs || []).find(l => l.linkedShipmentId === ship.id);
         if (linked) {
-            return renderDetail(panel, linked.id, { embedded: true, ship, openTab: opts.openTab, onUnlinked: reload });
+            return renderDetail(panel, linked.id, { embedded: true, ship, openTab: opts.openTab, stageAction: opts.stageAction, onUnlinked: reload });
         }
         const unlinked = (lcs || []).filter(l => !l.linkedShipmentId && !l.linkedOrderId);
         const waiting = { kind: 'waiting', text: 'Waiting for JPS to open the LC' };
@@ -1874,11 +1898,26 @@ const LC = (() => {
         });
 
         // Shipment date (the B/L on-board date): the 21-day deadlines run from it.
+        // Cleared, it falls back to the Shipped stage on the Overview.
         container.querySelector('#lc-shipdate')?.addEventListener('change', async e => {
             const val = e.target.value || '';
             await apiFetch('/api/lc/' + id, { method: 'PATCH', body: JSON.stringify({ shipmentDate: val }) }).catch(() => {});
-            lc.shipmentDate = val;
+            ctx.shipFromStage = !val && !!ctx.shipped;
+            lc.shipmentDate = val || (ctx.shipped ? ctx.shipped.date : '');
             ctx.redraw();
+        });
+
+        // Tick the Overview's Shipped / LC presented stage from here.
+        container.addEventListener('click', async e => {
+            const shipBtn = e.target.closest('[data-lc-stage="shipped"]');
+            const presBtn = e.target.closest('#lc-presented-btn');
+            if (!ctx.stageAction || (!shipBtn && !presBtn)) return;
+            e.preventDefault();
+            const btn = shipBtn || presBtn;
+            const date = shipBtn ? lc.shipmentDate : (container.querySelector('#lc-presented-date')?.value || nzToday());
+            btn.disabled = true;
+            try { await ctx.stageAction(shipBtn ? 'shipped' : 'presented', date); }
+            catch (err) { btn.disabled = false; alert('Could not tick the stage: ' + err.message); }
         });
 
         // Per-card document upload — shows draft/final confirm before archiving + checking

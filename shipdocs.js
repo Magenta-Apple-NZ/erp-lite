@@ -702,7 +702,7 @@ const ShipDocs = (() => {
     function costParts(st) {
         if (!st.view.costPlanApplies) return null;
         const plan = st.view.costPlan || { changes: [] };
-        const head = { title: 'Cost breakdown', stat: sectionStatus(st).cost, info: "The shipment's Overview, filled from these documents and Xero." };
+        const head = { title: 'Cost breakdown', stat: sectionStatus(st).cost, info: "The shipment's Overview: kg, cost-line rates, actual NZD and paid flags from these documents and Xero. Applied automatically when you confirm a step or read Xero; anything still different (say, after editing the Overview by hand) shows here and on the Overview." };
         if (!st.view.record.confirmed || !plan.changes.length) return head;
         return { ...head,
             actions: st.opts.applyShipPatch ? '<button class="btn-primary btn-sm" data-act="apply-cost">Update cost breakdown</button>' : '',
@@ -1015,7 +1015,8 @@ const ShipDocs = (() => {
             try {
                 setView(st, await send(`${base(st.ship.id)}/xero`, 'POST', { doc: d.key }));
                 draw(st);
-                toast(`${d.label} created in Xero`);
+                const ch = await syncOverview(st);
+                toast(`${d.label} created in Xero${ch.length ? ' — Overview updated' : ''}`);
             } catch (e) {
                 console.error('Xero: not created', d.key, e.body || e);
                 toast('Not created in Xero: ' + e.message);
@@ -1025,15 +1026,19 @@ const ShipDocs = (() => {
         }
         if (a === 'xero-refresh') {
             btn.disabled = true; btn.textContent = 'Checking Xero…';
-            try { setView(st, await send(`${base(st.ship.id)}/xero`, 'POST', { refresh: true })); draw(st); }
+            try {
+                setView(st, await send(`${base(st.ship.id)}/xero`, 'POST', { refresh: true })); draw(st);
+                const ch = await syncOverview(st);
+                if (ch.length) toast('Overview updated from Xero: ' + ch.join(', '));
+            }
             catch (e) { console.error('Xero: refresh failed', e.body || e); toast('Could not read Xero: ' + e.message); await showLatest(st); }
             return;
         }
         if (a === 'apply-cost') {
             if (!st.opts.applyShipPatch) return;
             btn.disabled = true; btn.textContent = 'Updating…';
-            try { await st.opts.applyShipPatch(st.view.costPlan.patch); toast('Cost breakdown updated'); }
-            catch (e) { toast('Could not update the cost breakdown: ' + e.message); btn.disabled = false; btn.textContent = 'Update cost breakdown'; }
+            try { await st.opts.applyShipPatch(st.view.costPlan.patch); await refreshView(st); toast('Overview updated'); }
+            catch (e) { toast('Could not update the Overview: ' + e.message); btn.disabled = false; btn.textContent = 'Update cost breakdown'; }
             return;
         }
         if (a === 'toggle-sec' || a === 'open-sec') {
@@ -1072,7 +1077,11 @@ const ShipDocs = (() => {
         }
         if (a === 'confirm-ei') {
             await saveInvoice(st, { numberConfirmed: true, rateConfirmed: true });
-            if (eiConfirmed(st.view.record.exportInvoice)) { openNext(st, '2'); draw(st); }
+            if (eiConfirmed(st.view.record.exportInvoice)) {
+                openNext(st, '2'); draw(st);
+                const ch = await syncOverview(st);
+                if (ch.length) toast('Our proforma confirmed — Overview updated: ' + ch.join(', '));
+            }
             return;
         }
         if (a === 'unlock-ei') {
@@ -1081,7 +1090,12 @@ const ShipDocs = (() => {
             return saveInvoice(st, { numberConfirmed: false, rateConfirmed: false });
         }
         if (a === 'use-suggested') return saveInvoice(st, { number: st.view.defaults.number });
-        if (a === 'confirm-jps') return redrawWith(st, send(base(st.ship.id), 'PATCH', { jpsConfirm: true }), "JPS's proforma invoice confirmed", () => openNext(st, '3'));
+        if (a === 'confirm-jps') {
+            await redrawWith(st, send(base(st.ship.id), 'PATCH', { jpsConfirm: true }), "JPS's proforma invoice confirmed", () => openNext(st, '3'));
+            const ch = st.view.record.jpsConfirmed ? await syncOverview(st) : [];
+            if (ch.length) toast("JPS's proforma confirmed — Overview updated: " + ch.join(', '));
+            return;
+        }
         if (a === 'unlock-jps') {
             if (!confirm("Unlock JPS's proforma invoice to edit it?\n\nIts confirmation is cleared: the JPS bill and the signed copy wait until you confirm it again.")) return;
             st.open.add('3');
@@ -1192,9 +1206,9 @@ const ShipDocs = (() => {
             const view = await send(`${base(st.ship.id)}/confirm`, 'POST', {});
             setView(st, view);
             openNext(st, '1');
-            if (apply) await applyWeights(st, { whiteKg: view.weights.whiteRawKg, colouredKg: view.weights.colourRawKg }, true);
-            else draw(st);
-            toast(`Confirmed ${view.confirmedTotals.count} bales, ${fmtKg(view.confirmedTotals.netKg)} kg`);
+            draw(st);
+            const ch = await syncOverview(st, { weights: apply });
+            toast(`Confirmed ${view.confirmedTotals.count} bales, ${fmtKg(view.confirmedTotals.netKg)} kg${ch.length ? ' — Overview updated' : ''}`);
         } catch (e) {
             if (e.body?.checks) { st.view.checks = e.body.checks; refreshReviewBits(st); }
             toast('Not confirmed: ' + e.message);
@@ -1203,16 +1217,44 @@ const ShipDocs = (() => {
     }
 
     // The shipment record is saved by the Imports view (it holds the whole
-    // shipment list); it re-renders this shipment afterwards.
+    // shipment list); its Overview redraws when it is next opened.
     async function applyWeights(st, t, quiet) {
         if (!st.opts.applyShipPatch) { draw(st); return; }
         try {
             await st.opts.applyShipPatch({ whiteRawKg: t.whiteKg, colourRawKg: t.colouredKg });
+            await refreshView(st);
             if (!quiet) toast('Shipment weights updated');
         } catch (e) {
             toast('Could not update the shipment weights: ' + e.message);
             draw(st);
         }
+    }
+
+    // The Overview follows the documents: weights, cost-line rates, actual
+    // NZD and paid flags (the cost plan), saved through the Imports view.
+    // Runs after a confirm or a Xero read; returns the labels it changed.
+    async function syncOverview(st, { weights = true } = {}) {
+        const plan = st.view.costPlan;
+        if (!st.opts.applyShipPatch || !st.view.costPlanApplies || !plan || !(plan.changes || []).length) return [];
+        const patch = { ...plan.patch };
+        let changes = plan.changes;
+        if (!weights) { delete patch.whiteRawKg; delete patch.colourRawKg; changes = changes.filter(c => c.key !== 'weights'); }
+        if (!changes.length) return [];
+        try {
+            await st.opts.applyShipPatch(patch);
+            await refreshView(st);
+            return changes.map(c => c.label);
+        } catch (e) {
+            toast('Could not update the Overview: ' + e.message);
+            return [];
+        }
+    }
+
+    async function refreshView(st) {
+        const y = window.scrollY;
+        setView(st, await api(base(st.ship.id)));
+        draw(st);
+        window.scrollTo(0, y);
     }
 
     // ── Settings modal ───────────────────────────────────────────────────

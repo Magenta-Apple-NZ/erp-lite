@@ -4437,6 +4437,23 @@ body.body--worker .orders-view-inner { padding-top: 1rem; }
 .ship-tl-state-line [data-tip]:hover::after { left: 0; right: 0; width: auto; max-width: none; }
 .ship-det-title { white-space: nowrap; }
 
+/* Overview ← documents: deadlines on stages, the cost changes the documents
+   imply, where the kg came from, links to the proforma and the LC. */
+.ship-tl-due { font-size: 0.68rem; font-weight: 600; color: #64748b; cursor: help; }
+.ship-tl-due--met { color: #15803d; }
+.ship-tl-due--due, .ship-tl-due--risk { color: #b45309; }
+.ship-tl-due--late { color: #b91c1c; }
+.ship-ref { font: inherit; color: #2563eb; background: none; border: 0; padding: 0; cursor: pointer; }
+.ship-ref:hover { text-decoration: underline; }
+.ship-docs-sync { margin: 0 0 0.75rem; padding: 0.6rem 0.8rem; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; font-size: 0.8rem; color: #78350f; }
+.ship-docs-sync-hd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.ship-docs-sync-hd strong { margin-right: auto; }
+.ship-docs-sync ul { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+.ship-docs-sync li { cursor: help; }
+.ship-docs-from { color: #a16207; text-decoration: line-through; }
+.ship-src { font-size: 0.72rem; font-weight: 600; color: #15803d; cursor: help; }
+.ship-src--diff { color: #b45309; }
+
 /* Stage defaults inline panel */
 .ship-tl-cfg {
     margin-top: 0.6rem;
@@ -7660,6 +7677,9 @@ a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
 .sd-field--btn { justify-content: flex-end; align-items: flex-start; }
 .sd-term-lc:empty { display: none; }
 .sd-term-lc { align-self: flex-start; }
+.lc2-present { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.2rem 0 0.4rem; font-size: 0.8rem; }
+.lc2-present-date { width: auto; }
+.lc2-stage-btn { font-size: 0.68rem; padding: 0; }
 .sd-input { padding: 0.38rem 0.55rem; border: 1px solid #e2e8f0; border-radius: 6px; font: inherit; font-size: 0.83rem; color: #1e293b; background: #fff; width: 100%; box-sizing: border-box; }
 .sd-input:focus { outline: none; border-color: #3b82f6; }
 textarea.sd-input { resize: vertical; }
