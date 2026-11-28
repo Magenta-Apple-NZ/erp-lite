@@ -476,46 +476,129 @@ const Stock = (() => {
         draw();
     }
 
-    // Audit trail for one item: every debit / credit behind its on hand since
-    // the baseline count, with a running balance. Opens as a popover.
+    // Audit for one item: month by month from the stock start date, across
+    // counts — opening, in, out, adjustments, what each count changed, and
+    // closing; each month opens to its entries (counts, shipments,
+    // deliveries, adjustments, orders) with a running balance. A manual
+    // movement can be reversed (a correction; nothing is deleted).
     async function openLedger(itemId) {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
-        overlay.innerHTML = `<div class="modal-box modal-box--wide stk2-modal stk2-ledger" role="dialog" aria-modal="true"><h3 class="modal-title">Loading ledger…</h3></div>`;
+        overlay.innerHTML = `<div class="modal-box modal-box--wide stk2-modal stk2-ledger" role="dialog" aria-modal="true"><h3 class="modal-title">Loading the audit…</h3></div>`;
         document.body.appendChild(overlay);
         const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
         const onKey = e => { if (e.key === 'Escape') close(); };
         document.addEventListener('keydown', onKey);
         overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
-        let lg;
-        try { lg = await api('/api/stock/items/' + encodeURIComponent(itemId) + '/ledger'); }
-        catch (e) { overlay.querySelector('.modal-box').innerHTML = `<h3 class="modal-title">Ledger</h3><p class="cat-sub">${escHtml(e.message)}</p><div class="modal-actions"><button class="btn-secondary" id="stk2-ledger-close">Close</button></div>`; overlay.querySelector('#stk2-ledger-close').addEventListener('click', close); return; }
-        const q = n => fmtQty(Math.abs(n), lg.unit, null, lg.unitLabel);
-        const KIND = { count: 'Count', receipt: 'Received', sale: 'Order', wastage: 'Wastage', adjustment: 'Adjustment', correction: 'Correction' };
-        const rows = (lg.entries || []).slice().reverse();
-        overlay.querySelector('.modal-box').innerHTML = `
-            <h3 class="modal-title">${escHtml(lg.name)} <span class="modal-hint">ledger · since ${lg.baseline ? fmtDate(lg.baseline.date) : '—'} · as at ${fmtDate(lg.asOf)}</span></h3>
-            ${lg.baseline ? `
-            <div class="stk2-ledger-sum"><span>Baseline <strong>${q(lg.baseline.qty)}</strong></span><span>Closing <strong>${lg.closing != null ? fmtQty(lg.closing, lg.unit, null, lg.unitLabel) : '—'}</strong></span><span class="cat-sub">${rows.length} entries · newest first</span></div>
-            <div class="stk-table-wrap stk2-ledger-wrap"><table class="stk-table stk2-table">
-                <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th style="text-align:right">In</th><th style="text-align:right">Out</th><th style="text-align:right">Balance</th>${rows.some(e => e.cost != null) ? '<th style="text-align:right" title="Cost of goods sold for this sale">COGS</th>' : ''}</tr></thead>
-                <tbody>${rows.map(e => `<tr class="stk2-ledger--${escHtml(e.kind)}">
-                    <td style="white-space:nowrap">${fmtDate(e.date)}</td>
-                    <td>${escHtml(KIND[e.kind] || e.kind)}</td>
-                    <td>${e.kind === 'sale' ? `<a href="#orders/${encodeURIComponent(e.ref)}" onclick="document.querySelector('.modal-overlay')?.remove()">${escHtml(e.label)}</a>` : `<strong>${escHtml(e.label || e.ref || '')}</strong>`}${e.note ? `<div class="cat-sub" style="margin:0">${escHtml(e.note)}${e.by ? ' · ' + escHtml(String(e.by).split('@')[0]) : ''}</div>` : ''}</td>
-                    <td style="text-align:right;font-variant-numeric:tabular-nums" class="stk2-var--pos">${e.qty > 0 ? '+' + q(e.qty) : ''}</td>
-                    <td style="text-align:right;font-variant-numeric:tabular-nums" class="stk2-var--neg">${e.qty < 0 ? '−' + q(e.qty) : ''}</td>
-                    <td style="text-align:right;font-variant-numeric:tabular-nums"><strong>${fmtQty(e.balance, lg.unit, null, lg.unitLabel)}</strong></td>
-                    ${rows.some(x => x.cost != null) ? `<td style="text-align:right;font-variant-numeric:tabular-nums">${e.cost != null ? '$' + fmtNum(e.cost) : ''}</td>` : ''}
-                </tr>`).join('')}</tbody>
-            </table></div>`
-            : `<p class="cat-sub">No committed count yet — the ledger starts from a baseline count.</p>`}
+        const box = overlay.querySelector('.modal-box');
+        const open = new Set();
+        let a;
+        const load = async () => {
+            try { a = await api('/api/stock/items/' + encodeURIComponent(itemId) + '/audit'); }
+            catch (e) { box.innerHTML = `<h3 class="modal-title">Audit</h3><p class="cat-sub">${escHtml(e.message)}</p><div class="modal-actions"><button class="btn-secondary" id="stk2-ledger-close">Close</button></div>`; box.querySelector('#stk2-ledger-close').addEventListener('click', close); return; }
+            // Opens on the latest month that has anything in it.
+            if (!open.size) { const m = a.months.slice().reverse().find(x => x.entries.length); if (m) open.add(m.ym); }
+            draw();
+        };
+        const q = n => n == null ? '—' : fmtQty(n, a.unit, null, a.unitLabel);
+        const signed = n => !n ? '<span class="cat-sub">–</span>' : `<span class="${n > 0 ? 'stk2-var--pos' : 'stk2-var--neg'}">${n > 0 ? '+' : '−'}${q(Math.abs(n))}</span>`;
+        const bal = n => n == null ? '<span class="cat-sub">—</span>' : `<span class="${n < 0 ? 'stk2-var--neg' : ''}">${n < 0 ? '−' + q(-n) : q(n)}</span>`;
+        const monthName = ym => new Date(ym + '-01T00:00:00Z').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+        const who = by => by ? String(by).split('@')[0] : '';
+        const KIND = { count: 'Count', shipment: 'Shipment landed', receipt: 'Delivery', sale: 'Order', wastage: 'Wastage', adjustment: 'Adjustment', correction: 'Correction' };
+        const REVERSIBLE = ['adjustment', 'wastage', 'receipt'];
+        const entryHtml = e => {
+            let what, detail = '';
+            if (e.kind === 'count') {
+                what = `<strong>Count</strong> · ${escHtml(e.label)}`;
+                detail = e.books == null ? `Counted ${q(e.counted)}`
+                    : `Counted ${q(e.counted)} · the books said ${bal(e.books)} · ${e.variance ? signed(e.variance) : 'no difference'}`;
+            } else if (e.kind === 'sale') {
+                what = `<a href="#orders/${encodeURIComponent(e.ref)}" class="stk2-aud-order">${escHtml(e.label)}</a>`;
+                detail = escHtml(e.note || '');
+            } else {
+                what = `<strong>${escHtml(KIND[e.kind] || e.kind)}</strong>${e.kind === 'shipment' ? ' · ' + escHtml(e.label) : ''}`;
+                const posted = e.postedAt ? new Date(e.postedAt).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) : null;
+                detail = [escHtml(e.note || ''), who(e.by) && escHtml(who(e.by)), posted && posted !== e.date ? `<span class="stk2-aud-late" title="Entered on ${escHtml(fmtDate(posted))}, dated ${escHtml(fmtDate(e.date))}">entered ${escHtml(fmtDate(posted))}</span>` : '',
+                    e.reversed ? '<span class="stk2-aud-tag">reversed</span>' : ''].filter(Boolean).join(' · ');
+            }
+            const rev = REVERSIBLE.includes(e.kind) && !e.reversed
+                ? `<button type="button" class="btn-link stk2-aud-rev" data-rev="${escHtml(e.ref)}" title="Posts a correction that cancels it (nothing is deleted)">Reverse</button>` : '';
+            return `<tr class="stk2-aud-e stk2-aud-e--${escHtml(e.kind)}${e.reversed ? ' stk2-aud-e--reversed' : ''}">
+                <td class="stk2-aud-date">${escHtml(fmtDate(e.date))}</td>
+                <td>${what}${detail ? `<div class="cat-sub stk2-aud-detail">${detail}</div>` : ''}</td>
+                <td class="stk2-num">${e.kind !== 'count' ? signed(e.qty) : e.variance == null ? '<span class="cat-sub" title="The first count: nothing to compare it with">first count</span>' : signed(e.variance)}</td>
+                <td class="stk2-num">${bal(e.balance)}</td>
+                <td class="stk2-aud-act">${rev}</td>
+            </tr>`;
+        };
+        const draw = () => {
+            const ms = a.months.slice().reverse();
+            const sum = k => a.months.reduce((t, m) => t + (m[k] || 0), 0);
+            box.innerHTML = `
+            <h3 class="modal-title">${escHtml(a.name)} <span class="modal-hint">audit · ${escHtml(fmtDate(a.from))} to ${escHtml(fmtDate(a.to))}</span></h3>
+            <div class="stk2-ledger-sum">
+                <span>Opening <strong>${bal(a.opening)}</strong></span>
+                <span>In <strong>${signed(sum('in'))}</strong></span>
+                <span>Out <strong>${signed(-sum('out'))}</strong></span>
+                <span>Adjustments <strong>${signed(sum('adjust'))}</strong></span>
+                <span title="What the counts changed the balance by">Counts <strong>${signed(sum('countVariance'))}</strong></span>
+                <span>Closing <strong>${bal(a.closing)}</strong></span>
+            </div>
+            <div class="stk-table-wrap stk2-ledger-wrap"><table class="stk-table stk2-table stk2-aud">
+                <thead><tr><th>Month</th><th class="stk2-num">Opening</th><th class="stk2-num">In</th><th class="stk2-num">Out</th><th class="stk2-num">Adjustments</th><th class="stk2-num" title="A count is the stock at 12:00am on its date: the balance resets to it. This is what it changed the books by.">Counts</th><th class="stk2-num">Closing</th></tr></thead>
+                ${ms.map(m => {
+                    const isOpen = open.has(m.ym);
+                    const orders = m.entries.filter(e => e.kind === 'sale').length, other = m.entries.length - orders;
+                    const what = [orders && `${orders} order${orders === 1 ? '' : 's'}`, other && `${other} ${orders ? 'other' : other === 1 ? 'entry' : 'entries'}`].filter(Boolean).join(' · ') || 'nothing';
+                    return `<tbody>
+                    <tr class="stk2-aud-m${isOpen ? ' stk2-aud-m--open' : ''}" data-ym="${escHtml(m.ym)}" tabindex="0" aria-expanded="${isOpen}">
+                        <td><span class="stk2-aud-caret">${isOpen ? '▾' : '▸'}</span> <strong>${escHtml(monthName(m.ym))}</strong><span class="cat-sub"> · ${what}</span></td>
+                        <td class="stk2-num">${bal(m.opening)}</td>
+                        <td class="stk2-num">${signed(m.in)}</td>
+                        <td class="stk2-num">${signed(-m.out)}</td>
+                        <td class="stk2-num">${signed(m.adjust)}</td>
+                        <td class="stk2-num">${m.unknownVariance && !m.countVariance ? '<span class="cat-sub" title="The first count: nothing to compare it with">first count</span>' : signed(m.countVariance)}</td>
+                        <td class="stk2-num"><strong>${bal(m.closing)}</strong></td>
+                    </tr>
+                    ${isOpen && m.entries.length ? `<tr class="stk2-aud-sub"><td colspan="7"><table class="stk2-aud-entries">
+                        <thead><tr><th>Date</th><th>What</th><th class="stk2-num">Change</th><th class="stk2-num">Balance</th><th></th></tr></thead>
+                        <tbody>${m.entries.map(entryHtml).join('')}</tbody></table></td></tr>` : ''}
+                    </tbody>`;
+                }).join('')}
+            </table></div>
             <div class="modal-actions"><button class="btn-secondary" id="stk2-ledger-close">Close</button></div>`;
-        overlay.querySelector('#stk2-ledger-close').addEventListener('click', close);
+            box.querySelector('#stk2-ledger-close').addEventListener('click', close);
+        };
+        box.addEventListener('click', async e => {
+            if (e.target.closest('.stk2-aud-order')) { close(); return; }
+            const revBtn = e.target.closest('[data-rev]');
+            if (revBtn) {
+                const ent = a.months.flatMap(m => m.entries).find(x => x.ref === revBtn.dataset.rev);
+                if (!ent) return;
+                if (!confirm(`Reverse this ${(KIND[ent.kind] || ent.kind).toLowerCase()} of ${ent.qty > 0 ? '+' : '−'}${q(Math.abs(ent.qty))} on ${fmtDate(ent.date)}?\n\nA correction of ${ent.qty > 0 ? '−' : '+'}${q(Math.abs(ent.qty))} is posted on the same date. Nothing is deleted.`)) return;
+                revBtn.disabled = true;
+                try {
+                    await api('/api/stock/movements', { method: 'POST', body: JSON.stringify({ itemId, type: 'correction', qty: -ent.qty, date: ent.date, correctsId: ent.ref, reason: `Reverses the ${(KIND[ent.kind] || ent.kind).toLowerCase()} of ${fmtDate(ent.date)}` }) });
+                    showToast('Reversed');
+                    await load();
+                } catch (err) { showToast('Could not reverse: ' + err.message); revBtn.disabled = false; }
+                return;
+            }
+            const row = e.target.closest('.stk2-aud-m');
+            if (row) { open.has(row.dataset.ym) ? open.delete(row.dataset.ym) : open.add(row.dataset.ym); draw(); }
+        });
+        box.addEventListener('keydown', e => {
+            const row = e.target.closest && e.target.closest('.stk2-aud-m');
+            if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); }
+        });
+        await load();
     }
 
     // Receive / Adjust for one item — one popover, a toggle inside.
-    //   Receive → receipt (+qty)     Adjust → adjustment of (target − on hand)
+    //   Receive → receipt (+qty)     Adjust → adjustment of (target − on hand
+    //   on the chosen date). A count after that date sets on hand again, so
+    //   the adjustment wouldn't reach today's figure — that is said up front.
     function openMovement({ item, mode = 'in', stockEpoch, onDone }) {
         let current = mode === 'adjust' ? 'adjust' : 'in';
         const unitTxt = item.unit === 'kg' ? 'kg' : (item.unitLabel || 'units');
@@ -544,20 +627,45 @@ const Stock = (() => {
         overlay.querySelector('#stk2-move-cancel').addEventListener('click', close);
         const form = overlay.querySelector('#stk2-move-form');
         const tgt = form.querySelector('input[name="target"]'), qtyInp = form.querySelector('input[name="qty"]'), delta = overlay.querySelector('#stk2-move-delta');
+        const dateInp = form.querySelector('input[name="date"]');
+        // On hand on the chosen date (end of that day), and whether a later
+        // count overrides it. Today's comes with the item.
+        const today = nzToday();
+        let at = { date: today, onHand: item.onHand };
+        const onHandAt = async date => {
+            if (date === today) return { date, onHand: item.onHand };
+            const lv = await api('/api/stock/levels?asOf=' + encodeURIComponent(date));
+            const row = (lv.items || []).find(i => i.id === item.id);
+            return { date, onHand: row ? row.onHand : null };
+        };
+        const laterCount = () => item.baselineDate && item.baselineDate > dateInp.value ? item.baselineDate : null;
         const updDelta = () => {
             const v = Number(tgt.value);
-            if (tgt.value === '' || item.onHand == null || isNaN(v)) { delta.textContent = item.onHand == null ? 'No count yet — commit a count first.' : ''; return; }
-            const d = Math.round((v - item.onHand) * 100) / 100;
-            delta.textContent = d === 0 ? 'No change' : `${d > 0 ? '+' : '−'}${fmtQty(Math.abs(d), item.unit, null, item.unitLabel)} adjustment`;
+            const later = laterCount();
+            const warn = later ? `<div class="stk2-move-warn">The count on ${escHtml(fmtDate(later))} sets on hand after this date, so this won't change today's figure. Date it on or after ${escHtml(fmtDate(later))}, or correct that count.</div>` : '';
+            if (at.date !== dateInp.value) { delta.innerHTML = 'Checking on hand on that date…' + warn; return; }
+            const base = at.onHand;
+            const onDay = at.date === today ? '' : ` on ${fmtDate(at.date)}`;
+            if (tgt.value === '' || base == null || isNaN(v)) { delta.innerHTML = (base == null ? `No count before${onDay || ' today'} — commit a count first.` : '') + warn; return; }
+            const d = Math.round((v - base) * 100) / 100;
+            delta.innerHTML = `On hand${onDay}: ${escHtml(fmtQty(base, item.unit, null, item.unitLabel))} → ${d === 0 ? 'no change' : `${d > 0 ? '+' : '−'}${escHtml(fmtQty(Math.abs(d), item.unit, null, item.unitLabel))} adjustment`}` + warn;
+        };
+        const refreshAt = async () => {
+            const date = dateInp.value;
+            if (!date) return;
+            updDelta();
+            try { const r = await onHandAt(date); if (dateInp.value === date) { at = r; updDelta(); } }
+            catch (e) { delta.textContent = 'Could not read on hand on that date: ' + e.message; }
         };
         tgt.addEventListener('input', updDelta);
+        dateInp.addEventListener('change', () => { if (current === 'adjust') refreshAt(); });
         const setSeg = seg => {
             current = seg;
             overlay.querySelectorAll('.stk2-seg-btn').forEach(b => b.classList.toggle('active', b.dataset.seg === seg));
             overlay.querySelectorAll('[data-for]').forEach(f => { f.hidden = f.dataset.for !== seg; });
             overlay.querySelector('#stk2-move-submit').textContent = seg === 'adjust' ? 'Set on hand' : 'Post receipt';
             (seg === 'adjust' ? tgt : qtyInp).focus();
-            if (seg === 'adjust') updDelta();
+            if (seg === 'adjust') refreshAt();
         };
         overlay.querySelectorAll('.stk2-seg-btn').forEach(b => b.addEventListener('click', () => setSeg(b.dataset.seg)));
         setSeg(current);
@@ -566,8 +674,11 @@ const Stock = (() => {
             const fd = new FormData(form);
             let type, qty;
             if (current === 'adjust') {
-                if (item.onHand == null) { showToast('No count yet — commit a count first'); return; }
-                type = 'adjustment'; qty = Math.round((Number(fd.get('target')) - item.onHand) * 100) / 100;
+                if (at.date !== fd.get('date')) { try { at = await onHandAt(fd.get('date')); } catch (err) { showToast('Could not read on hand on that date: ' + err.message); return; } }
+                if (at.onHand == null) { showToast('No count before that date — commit a count first'); return; }
+                const later = laterCount();
+                if (later && !confirm(`The count on ${fmtDate(later)} sets on hand after this date, so this adjustment won't change today's figure.\n\nPost it anyway?`)) return;
+                type = 'adjustment'; qty = Math.round((Number(fd.get('target')) - at.onHand) * 100) / 100;
                 if (qty === 0) { showToast('No change'); close(); return; }
             } else {
                 type = 'receipt'; qty = Number(fd.get('qty'));

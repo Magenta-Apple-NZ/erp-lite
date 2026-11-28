@@ -838,6 +838,100 @@ export function ledgerFor(item, world, asOf) {
     return { itemId: item.id, unit: item.unit, baseline: { date: baseline.date, qty: baseline.qty, countId: baseline.countId }, asOf, entries, closing: r2(bal) };
 }
 
+// The full audit behind an item's on hand, month by month and across counts:
+// every count (it resets the balance; what it differs from the books by is
+// its variance), shipments landed, deliveries, adjustments, wastage,
+// corrections and each order. Per month: opening + in − out + adjustments
+// + count variance = closing. Same rules as onHandFor: a count is the
+// opening stock at 12:00am on its date (that day's movements and orders come
+// after it), and a shipment already sub-counted in the count in force when
+// it lands is never added again. from defaults to the stock epoch.
+export function auditFor(item, world, { from = null, to }) {
+    const epoch = world.settings?.stockEpoch || null;
+    const start = from || epoch || to;
+    const before = addDays(start, -1);
+    const countLine = c => c.status === 'committed' && c.date
+        && (c.lines || []).find(l => l.itemId === item.id && l.counted !== false && l.countedQty != null && l.countedQty !== '');
+    const counts = (world.counts || []).filter(countLine)
+        .sort((a, b) => a.date.localeCompare(b.date) || String(a.committedAt || '').localeCompare(String(b.committedAt || '')));
+    const ev = [];
+    for (const c of counts) {
+        if (!inRange(c.date, before, to)) continue;
+        ev.push({ date: c.date, order: 0, kind: 'count', ref: c.id, label: c.label || 'Count', counted: Number(countLine(c).countedQty) });
+    }
+    if (item.id === SHIPMENT_PRODUCT_ID) {
+        for (const r of receipts({ shipments: world.shipments, from: before, to, epoch })) {
+            const inForce = baselineFor(item.id, world.counts, r.date);
+            if (inForce && (inForce.lots || []).some(l => l.shipmentId === r.shipmentId)) continue;
+            ev.push({ date: r.date, order: 1, kind: 'shipment', ref: r.shipmentId, label: r.note, qty: r.qty, note: 'Shipment landed' });
+        }
+    }
+    const reversed = new Set((world.movements?.[item.id] || []).filter(m => m.type === 'correction' && m.correctsId).map(m => m.correctsId));
+    for (const m of world.movements?.[item.id] || []) {
+        if (!inRange(m.date, before, to)) continue;
+        ev.push({ date: m.date, order: 2, kind: m.type, ref: m.id, label: m.type === 'receipt' ? 'Delivery received' : m.type[0].toUpperCase() + m.type.slice(1),
+                  qty: Number(m.qty) || 0, note: m.reason || '', by: m.createdBy || null, postedAt: m.createdAt || null,
+                  ...(m.correctsId ? { correctsId: m.correctsId } : {}), ...(reversed.has(m.id) ? { reversed: true } : {}) });
+    }
+    const ctx = consumptionContext(world.items, world.bom, world.settings);
+    for (const r of world.sales || []) {
+        const d = String(r.date || '').slice(0, 10);
+        if (!inRange(d, before, to) || (epoch && d < epoch)) continue;
+        const q = rowConsumption(r, ctx).byItem[item.id] || 0;
+        if (!q) continue;
+        ev.push({ date: d, order: 3, kind: 'sale', ref: r.id, label: r.id, qty: -q,
+                  note: [r.customer, r.branch].filter(Boolean).join(' · ') + (r.invoice ? ` · ${r.invoice}` : '') });
+    }
+    ev.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order || String(a.ref).localeCompare(String(b.ref)));
+
+    const opening = onHandFor(item, world, before).onHand;   // null before the first count
+    let bal = opening;
+    const months = [];
+    const monthOf = ym => {
+        let m = months[months.length - 1];
+        if (!m || m.ym !== ym) {
+            m = { ym, opening: bal == null ? null : r2(bal), in: 0, out: 0, adjust: 0, countVariance: 0, unknownVariance: false, closing: null, entries: [] };
+            months.push(m);
+        }
+        return m;
+    };
+    for (const e of ev) {
+        const m = monthOf(e.date.slice(0, 7));
+        if (e.kind === 'count') {
+            e.books = bal == null ? null : r2(bal);
+            e.variance = bal == null ? null : r2(e.counted - bal);
+            if (e.variance == null) m.unknownVariance = true; else m.countVariance += e.variance;
+            bal = e.counted;
+        } else {
+            if (e.kind === 'sale') m.out += -e.qty;
+            else if (e.kind === 'shipment' || e.kind === 'receipt') m.in += e.qty;
+            else m.adjust += e.qty;                         // adjustment · wastage · correction
+            if (bal != null) bal = r4(bal + e.qty);
+            e.qty = r4(e.qty);
+        }
+        e.balance = bal == null ? null : r2(bal);
+        delete e.order;
+        m.entries.push(e);
+        m.closing = e.balance;
+    }
+    // Every month in the range, empty ones too (opening = closing).
+    const yms = [];
+    for (let ym = start.slice(0, 7); ym <= to.slice(0, 7);) {
+        yms.push(ym);
+        const [y, mo] = ym.split('-').map(Number);
+        ym = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`;
+    }
+    let carry = opening == null ? null : r2(opening);
+    const out = yms.map(ym => {
+        const row = months.find(m => m.ym === ym)
+            || { ym, opening: carry, in: 0, out: 0, adjust: 0, countVariance: 0, unknownVariance: false, closing: carry, entries: [] };
+        for (const k of ['in', 'out', 'adjust', 'countVariance']) row[k] = r2(row[k]);
+        carry = row.closing;
+        return row;
+    });
+    return { itemId: item.id, unit: item.unit, from: start, to, opening: opening == null ? null : r2(opening), months: out, closing: bal == null ? null : r2(bal) };
+}
+
 // Enviroware-format valuation rows for a committed count.
 export function valuationRows(count, items) {
     const byId = Object.fromEntries((items || []).map(i => [i.id, i]));

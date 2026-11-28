@@ -712,3 +712,52 @@ test('monthly actuals for the forecast count Bundled kg only, by NZ month', () =
     assert.deepEqual(actualsByMonth(rows), { '2026-09': 890, '2026-10': 10 });
     assert.deepEqual(actualsByMonth(rows, 'loose'), { '2026-09': 300, '2026-10': 50 });
 });
+
+// ── Monthly audit (auditFor) ─────────────────────────────────────────────
+import { auditFor } from '../functions/api/stock/_engine.js';
+
+test('the monthly audit runs across counts: each count resets the balance and shows what it differed from the books by', () => {
+    // Prime Tie Bundled as it happened: a 2,000 kg count on 1 Sep, 2,230 kg sold in
+    // September, a back-dated −2,000 "Set on hand" on 30 Sep, then a 2,000 kg count on 1 Oct.
+    const st = { ...settings, stockEpoch: '2026-09-01' };
+    const sale = (id, date, kg) => ({ id, date, bundlesKg: kg, looseKg: 0, ecoTiesKg: 0, xkg: { b10: kg } });
+    const cnt = (id, date, qty, label) => ({ id, label, date, status: 'committed', committedAt: date + 'T01:00:00Z', lines: [{ itemId: 'prime-tie-bundled', counted: true, countedQty: qty }] });
+    const w = world({
+        settings: st, shipments: [],
+        counts: [cnt('c-sep', '2026-09-01', 2000, 'Testing Stock'), cnt('c-oct', '2026-10-01', 2000, 'Opening Stock')],
+        sales: [sale('PKS-0115', '2026-09-01', 100), sale('PKS-1045', '2026-09-10', 500), sale('PKS-0136', '2026-09-23', 1630)],
+        movements: { 'prime-tie-bundled': [{ id: 'mov-1', itemId: 'prime-tie-bundled', date: '2026-09-30', qty: -2000, type: 'adjustment', reason: 'Set on hand', createdAt: '2026-11-27T23:37:59Z', createdBy: 'andrew@primetie.co.nz' }] },
+    });
+    const a = auditFor(items[0], w, { to: '2026-11-28' });
+    assert.equal(a.from, '2026-09-01');
+    assert.deepEqual(a.months.map(m => [m.ym, m.opening, m.in, m.out, m.adjust, m.countVariance, m.closing]), [
+        ['2026-09', null, 0, 2230, -2000, 0, -2230],
+        ['2026-10', -2230, 0, 0, 0, 4230, 2000],
+        ['2026-11', 2000, 0, 0, 0, 0, 2000],
+    ]);
+    assert.equal(a.months[0].unknownVariance, true, 'the first count has no books figure before it');
+    const oct = a.months[1].entries[0];
+    assert.deepEqual([oct.kind, oct.label, oct.counted, oct.books, oct.variance], ['count', 'Opening Stock', 2000, -2230, 4230]);
+    const adj = a.months[0].entries.find(e => e.kind === 'adjustment');
+    assert.deepEqual([adj.date, adj.qty, adj.postedAt, adj.by], ['2026-09-30', -2000, '2026-11-27T23:37:59Z', 'andrew@primetie.co.nz']);
+    // The count on 1 Sep comes before that day's order (opening stock at 12:00am).
+    assert.deepEqual(a.months[0].entries.slice(0, 2).map(e => [e.kind, e.balance]), [['count', 2000], ['sale', 1900]]);
+    // Closes where on hand is, and every month adds up.
+    assert.equal(a.closing, onHandFor(items[0], w, '2026-11-28').onHand);
+    for (const m of a.months.filter(x => x.opening != null)) assert.equal(Math.round((m.opening + m.in - m.out + m.adjust + m.countVariance) * 100) / 100, m.closing, m.ym);
+    // A correction reversing the adjustment marks it reversed.
+    const w2 = { ...w, movements: { 'prime-tie-bundled': [...w.movements['prime-tie-bundled'], { id: 'mov-2', itemId: 'prime-tie-bundled', date: '2026-09-30', qty: 2000, type: 'correction', correctsId: 'mov-1', reason: 'Reverses mov-1' }] } };
+    const a2 = auditFor(items[0], w2, { to: '2026-11-28' });
+    assert.equal(a2.months[0].entries.find(e => e.ref === 'mov-1').reversed, true);
+    assert.deepEqual([a2.months[0].adjust, a2.months[0].closing, a2.months[1].countVariance], [0, -230, 2230]);
+});
+
+test('the audit adds a landed shipment once — not when the count in force already holds it', () => {
+    const a = auditFor(items[0], world(), { to: '2026-10-31' });   // opening count 1 Oct 5,000; ship-41 lands 10 Oct
+    assert.deepEqual(a.months.map(m => [m.ym, m.in, m.closing]), [['2026-10', 1000, 6000]]);
+    assert.equal(a.closing, onHandFor(items[0], world(), '2026-10-31').onHand);
+    const held = { ...opening, lines: opening.lines.map(l => l.itemId === 'prime-tie-bundled' ? { ...l, lots: [{ shipmentId: 'ship-41', qty: 1000 }] } : l) };
+    const b = auditFor(items[0], world({ counts: [held] }), { to: '2026-10-31' });
+    assert.equal(b.months[0].entries.some(e => e.kind === 'shipment'), false);
+    assert.equal(b.closing, onHandFor(items[0], world({ counts: [held] }), '2026-10-31').onHand);
+});
