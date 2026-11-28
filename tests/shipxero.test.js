@@ -215,7 +215,7 @@ test('converting a document to NZD: one line each, to the cent, original amount 
     assert.throws(() => convertDocToNzd(d, undefined), /No EUR → NZD exchange rate available/);
 });
 
-test('reconciliation flags JPS dated before ours, a weight that differs, an unusual margin, and waits honestly', () => {
+test('reconciliation flags a weight that differs and an unusual margin, waits honestly, and never judges the dates', () => {
     // Shipment 43 as it came: JPS's dated 10 Nov at USD 1.82/kg, ours dated 17 Nov
     const r43 = rec({
         exportInvoice: { number: '102/2026', date: '2026-11-17', rate: 1.18, currency: 'USD', numberConfirmed: true, rateConfirmed: true },
@@ -226,8 +226,8 @@ test('reconciliation flags JPS dated before ours, a weight that differs, an unus
     assert.equal(by.kg.status, 'ok');
     assert.equal(by.margin.status, 'ok');
     assert.equal(by.margin.text, "JPS's is USD 11,603.20 more than ours = USD 0.64/kg handling & sorting (usual 0.63/kg)");
-    assert.equal(by.dates.status, 'warn');
-    assert.match(by.dates.text, /JPS's proforma invoice \(10 Nov 2026\) is dated before our proforma invoice \(17 Nov 2026\)/);
+    assert.equal(by.dates, undefined, 'JPS dated before ours (10 vs 17 Nov) is not a check');
+    assert.equal(jpsChecks(r43, {}).find(c => c.id === 'jps-date'), undefined);
     assert.deepEqual(rc.docs.map(d => d.nzd), [null, 34525.5, 35655.67, 54994.33]);
     assert.equal(rc.docs.find(d => d.key === 'jps').rate, 1.82);
 
@@ -239,7 +239,7 @@ test('reconciliation flags JPS dated before ours, a weight that differs, an unus
     assert.equal(high.diffs[1].status, 'warn');
 
     const none = reconcile(rec({ jps: null }), { typicalMargin: 0.63 });
-    assert.deepEqual(none.diffs.map(d => d.status), ['ok', 'wait', 'ok']);
+    assert.deepEqual(none.diffs.map(d => d.status), ['ok', 'wait']);
     assert.equal(none.diffs[1].text, "Waiting for JPS's proforma invoice");
     assert.match(none.diffs[0].text, /\(JPS's not in yet\)$/);
 });

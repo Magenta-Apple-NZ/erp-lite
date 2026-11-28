@@ -10,7 +10,7 @@
 // JPS's margin (Handling & Sorting) is the only real cost of the round trip;
 // the deposit and the LC refund cancel out.
 
-import { baleTotals, invoiceAmount, round2, cents, fmtKg, fmtMoney, fmtRate, normaliseColour, stripDecorations, check, applyDismissals, shortDate } from './_exportdocs.js';
+import { baleTotals, invoiceAmount, round2, cents, fmtKg, fmtMoney, fmtRate, normaliseColour, stripDecorations, check, applyDismissals } from './_exportdocs.js';
 
 const isYmd = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const toNum = v => (v === '' || v == null || !Number.isFinite(Number(v))) ? null : Number(v);
@@ -171,13 +171,6 @@ function jpsChecksRaw(record, { settings = {}, typicalMargin = null } = {}) {
               : 'JPS total missing', { dismissible: false }));
     }
 
-    // JPS invoice after ours: they invoice once they have our proforma
-    if (isYmd(j.date) && isYmd(ei.date)) {
-        out.push(check('jps-date', 'warn', 'JPS invoice dated after our proforma invoice', j.date >= ei.date,
-            j.date >= ei.date ? `Ours ${shortDate(ei.date)}, JPS ${shortDate(j.date)}`
-                : `JPS's is dated ${shortDate(j.date)}, before ours (${shortDate(ei.date)}) — one of the two dates is wrong`));
-    }
-
     // Weight on the JPS invoice = our net weight
     {
         const stated = j.netKg ?? (j.lines || []).find(l => l.kg != null)?.kg ?? null;
@@ -260,15 +253,6 @@ export function reconcile(record, { typicalMargin = null, settings = {}, fxRates
             }
         }
         diffs.push({ id: 'margin', label: "JPS's over ours", status, text });
-    }
-    // Dates: Pistoni's, then ours, then JPS's
-    {
-        const seq = docs.filter(d => d.key !== 'packing' && d.present && isYmd(d.date));
-        const wrong = [];
-        const mid = l => l.replace(/^Our /, 'our ');
-        for (let i = 1; i < seq.length; i++) if (seq[i].date < seq[i - 1].date) wrong.push(`${seq[i].label} (${shortDate(seq[i].date)}) is dated before ${mid(seq[i - 1].label)} (${shortDate(seq[i - 1].date)})`);
-        diffs.push({ id: 'dates', label: 'Dates', status: seq.length < 2 ? 'wait' : wrong.length ? 'warn' : 'ok',
-            text: seq.length < 2 ? 'Needs at least two dated documents' : wrong.length ? wrong.join('; ') + ' — one of the dates is wrong' : seq.map(d => `${d.label.replace(/ proforma invoice$/, '')} ${shortDate(d.date)}`).join(' → ') });
     }
     return { docs, diffs, netKg: t.count ? t.netKg : null, usesConfirmed: !!r.confirmed, fxAt: null };
 }

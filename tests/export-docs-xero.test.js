@@ -315,7 +315,7 @@ test('reconciliation: the three proformas side by side, differences worked out',
     const rc = v.reconciliation;
     assert.deepEqual(rc.docs.map(d => [d.key, d.kg, d.currency, d.amount]), [
         ['packing', 18130, null, null], ['supplier', 18130, 'EUR', 17262.75], ['ours', 18130, 'USD', 21393.4], ['jps', 18130, 'USD', 32815.3]]);
-    assert.deepEqual(rc.diffs.map(d => [d.id, d.status]), [['kg', 'ok'], ['margin', 'ok'], ['dates', 'ok']]);
+    assert.deepEqual(rc.diffs.map(d => [d.id, d.status]), [['kg', 'ok'], ['margin', 'ok']], 'no date-order comparison');
     assert.equal(rc.diffs[1].text, "JPS's is USD 11,421.90 more than ours = USD 0.63/kg handling & sorting (usual 0.63/kg)");
 });
 
