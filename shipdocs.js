@@ -141,7 +141,9 @@ const ShipDocs = (() => {
     const latestOut = (r, doc, stage) => (r.outputs || []).find(o => o.doc === doc && (o.stage || 'draft') === stage);
     const shortMsg = (m, n = 110) => { const t = String(m || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
-    // ✗ 1 · ! 1 · ✓ 7 — click opens the section's details (where the checks are).
+    // ✗ 1 · ! 1 · ✓ 7 — the step's one checks chip. Click: the step opens
+    // (failing checks are listed there) and the passed and dismissed ones
+    // (with Undo) pop over the chip.
     function checksChip(list, key) {
         if (!(list || []).length) return '';
         const f = failing(list);
@@ -150,7 +152,9 @@ const ShipDocs = (() => {
         const parts = [blocks && `<span class="sd-cc-fail">✗ ${blocks}</span>`, warns && `<span class="sd-cc-warn">! ${warns}</span>`, ok && `<span class="sd-cc-ok">✓ ${ok}</span>`].filter(Boolean).join('');
         const tip = (f.length ? f.map(c => (c.level === 'block' ? '✗ ' : '! ') + c.title).join(' · ') : `All ${ok} checks passed`)
             + (dismissed ? ` · ${dismissed} dismissed` : '') + ' — click for details';
-        return `<button type="button" class="sd-cc" data-act="open-sec" data-sec="${key}"${tipAttr(tip)}>${parts || '–'}</button>`;
+        const rest = [...list.filter(c => c.ok !== false), ...list.filter(c => c.ok === false && c.dismissed)];
+        const btn = `<button type="button" class="sd-cc" data-act="cc" data-sec="${key}" aria-expanded="false"${tipAttr(tip)}>${parts || '–'}</button>`;
+        return rest.length ? `<span class="sd-passed sd-cc-pop">${btn}<div class="sd-passed-pop" hidden>${checkRowsHtml(rest, 'sd-checks--compact')}</div></span>` : btn;
     }
 
     // p: { n, title, info, stat: { kind, text, tip }, checks, meta, actions, always, body }
@@ -309,19 +313,11 @@ const ShipDocs = (() => {
     // Only failing checks are listed (with Dismiss, or greyed with Undo once
     // dismissed); the ones that pass sit behind a "✓ N checks passed" button
     // that opens them in a popover.
-    // Only what still needs doing is listed; checks that passed and ones
-    // dismissed (with Undo) sit behind the "✓ N checks passed" pill.
+    // Only what still needs doing is listed in the step; the passed and
+    // dismissed checks open from its header chip (checksChip).
     function checkListHtml(list, extraClass = '') {
         const failingList = list.filter(c => c.ok === false && !c.dismissed);
-        const dismissed = list.filter(c => c.ok === false && c.dismissed);
-        const passed = list.filter(c => c.ok !== false);
-        const nOk = passed.filter(c => c.ok === true).length, nNa = passed.length - nOk;
-        const label = [nOk && `${!failingList.length && !dismissed.length && nOk > 1 ? 'All ' : ''}${nOk} check${nOk === 1 ? '' : 's'} passed`, dismissed.length && `${dismissed.length} dismissed`, nNa && `${nNa} not applicable`].filter(Boolean).join(' · ');
-        const rest = [...passed, ...dismissed];
-        const pop = rest.length ? `<div class="sd-passed">
-            <button type="button" class="sd-passed-btn" data-act="toggle-passed" aria-expanded="false">${nOk ? '✓ ' : ''}${esc(label)}</button>
-            <div class="sd-passed-pop" hidden>${checkRowsHtml(rest, 'sd-checks--compact')}</div></div>` : '';
-        return (failingList.length ? checkRowsHtml(failingList, extraClass) : '') + pop;
+        return failingList.length ? checkRowsHtml(failingList, extraClass) : '';
     }
 
     function checkRowsHtml(list, extraClass = '') {
@@ -1090,6 +1086,17 @@ const ShipDocs = (() => {
             if (!confirm("Unlock JPS's proforma invoice to edit it?\n\nIts confirmation is cleared: the JPS bill and the signed copy wait until you confirm it again.")) return;
             st.open.add('3');
             return redrawWith(st, send(base(st.ship.id), 'PATCH', { jpsConfirm: false }), "JPS's proforma invoice unlocked");
+        }
+        if (a === 'cc') {
+            const pop = btn.nextElementSibling;
+            await act(st, 'open-sec', btn);
+            if (pop && pop.classList.contains('sd-passed-pop')) {
+                const show = pop.hidden;
+                closePassedPopovers();
+                pop.hidden = !show;
+                btn.setAttribute('aria-expanded', String(show));
+            }
+            return;
         }
         if (a === 'toggle-passed') {
             const pop = btn.nextElementSibling;
