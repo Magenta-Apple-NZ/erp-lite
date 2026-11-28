@@ -359,6 +359,29 @@ test('a V3 shipment is costed at landed NZD ÷ yield kg; listed price is the fal
     assert.equal(shipmentCost({ id: 'y', kg: 1000 }, forex), null);
 });
 
+test('landed cost takes the actual NZD once a line is paid, never less than what a part-paid line has had', () => {
+    const forex = { EUR: 0.5, USD: 0.6, BDT: 70 };
+    const base = { id: 'ship-43', schema: 3, whiteRawKg: 6000, colourRawKg: 4000, wastePct: 10, fixedLines: {
+        rawWhite:    { rate: 1.5, ccy: 'EUR' },     // 18,000 NZD estimate
+        rawColour:   { rate: 0.75, ccy: 'EUR' },    //  6,000
+        freightBdNz: { amount: 34000, ccy: 'NZD' },
+        bundling:    { rate: 70, ccy: 'BDT' },      //  9,000
+    } };
+    const tot = s => shipmentCost(s, forex).total;
+    assert.equal(tot(base), 67000, 'nothing paid: estimates');
+    const fl = (k, v) => ({ ...base, fixedLines: { ...base.fixedLines, [k]: { ...base.fixedLines[k], ...v } } });
+    assert.equal(tot(fl('freightBdNz', { actual: 31500, paid: true })), 64500, 'paid: the actual replaces the estimate');
+    assert.equal(tot(fl('freightBdNz', { actual: 10000 })), 67000, 'part-paid, not ticked: still the estimate');
+    assert.equal(tot(fl('freightBdNz', { actual: 36000 })), 69000, 'paid more than the estimate already: at least what was paid');
+    assert.equal(tot(fl('freightBdNz', { paid: true })), 67000, 'ticked with no actual: the estimate');
+    assert.equal(tot(fl('freightBdNz', { actual: 0, paid: true })), 67000, 'a cleared (0) actual is no actual');
+    // Raw Product's section actual covers both raw lines once both are paid.
+    const raw = { ...base, sectionActuals: { raw: 23000 }, fixedLines: { ...base.fixedLines, rawWhite: { ...base.fixedLines.rawWhite, paid: true }, rawColour: { ...base.fixedLines.rawColour, paid: true } } };
+    assert.equal(tot(raw), 66000);
+    assert.equal(tot({ ...raw, fixedLines: { ...raw.fixedLines, rawColour: base.fixedLines.rawColour } }), 67000, 'one raw line unpaid: the higher of 24,000 and 23,000');
+    assert.equal(shipmentCost(fl('freightBdNz', { actual: 31500, paid: true }), forex).unitCost, Math.round((64500 / 9000) * 10000) / 10000);
+});
+
 test('the engine prefers the stamped landed unitCost over the listed price', () => {
     const stamped = { ...shipArrived, unitCost: 7.25, costBasis: 'landed', kgIn: 950 };
     const r = receipts({ shipments: [stamped], from: '2026-10-01', to: '2026-10-31' })[0];

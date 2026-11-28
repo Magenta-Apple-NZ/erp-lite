@@ -1039,31 +1039,58 @@ const Warehouse = (() => {
             return rate ? amount / rate : amount;
         }
 
+        // A line's Actual NZD is what has been paid on it (Raw Product's
+        // "Actual paid (NZD)" covers that whole section); a line ticked paid
+        // with no actual counts at its estimate (rate × kg at today's exchange
+        // rate); what's left on an unticked line is its estimate less what's
+        // been paid. total = paid + outstanding: the actual once paid, the
+        // estimate until then — the landed cost, the same rule as
+        // import/_cost.js (lineCost). estimate: every line at its estimate.
+        const actualOf = v => (v === '' || v == null || !Number.isFinite(Number(v)) || Number(v) === 0) ? null : Number(v);
+        function moneyOf(est, act, ticked) {
+            const paid = act != null ? act : ticked ? est : 0;
+            let left = ticked ? 0 : est - (act || 0);
+            left = est >= 0 ? Math.max(0, left) : Math.min(0, left);
+            return { paid, left };
+        }
         function computeShipTotalsV3(s, forex) {
             const derived = computeShipDerivedV3(s);
             const sectionTotals = { raw: 0, bangladesh: 0, freight: 0, misc: 0 };
             const sectionPaid   = { raw: 0, bangladesh: 0, freight: 0, misc: 0 };
+            const sectionLeft   = { raw: 0, bangladesh: 0, freight: 0, misc: 0 };
+            const rawActual = actualOf((s.sectionActuals || {}).raw);
+            let rawAllTicked = true;
+            const add = (sec, est, act, ticked) => {
+                sectionTotals[sec] += est;
+                if (sec === 'raw' && rawActual != null) { if (est && !ticked) rawAllTicked = false; return; }
+                const m = moneyOf(est, act, ticked);
+                sectionPaid[sec] += m.paid;
+                sectionLeft[sec] += m.left;
+            };
             for (const def of FIXED_LINE_SCHEMA_V3) {
                 const line = (s.fixedLines || {})[def.key];
-                const nzd  = fixedLineNzdV3(def, line, derived, forex);
-                sectionTotals[def.section] += nzd;
-                if (line?.paid) sectionPaid[def.section] += nzd;
+                add(def.section, fixedLineNzdV3(def, line, derived, forex), actualOf(line?.actual), !!line?.paid);
             }
             for (const l of (s.extraLines || [])) {
                 const sec = l.section;
                 if (!(sec in sectionTotals)) continue;
                 const kg  = l.kind === 'perKg' ? (Number(derived[l.kgField || 'netKg']) || 0) : 0;
                 const raw = l.kind === 'flat' ? (Number(l.amount) || 0) : (Number(l.rate) || 0) * kg;
-                if (!raw) continue;
                 const ccy = l.ccy || 'NZD';
-                const nzd = ccy === 'NZD' ? raw : (forex[ccy] ? raw / forex[ccy] : raw);
-                sectionTotals[sec] += nzd;
-                if (l.paid) sectionPaid[sec] += nzd;
+                const nzd = !raw ? 0 : ccy === 'NZD' ? raw : (forex[ccy] ? raw / forex[ccy] : raw);
+                if (!nzd && actualOf(l.actual) == null) continue;
+                add(sec, nzd, actualOf(l.actual), !!l.paid);
             }
-            const total = sectionTotals.raw + sectionTotals.bangladesh + sectionTotals.freight + sectionTotals.misc;
-            const paid  = sectionPaid.raw  + sectionPaid.bangladesh  + sectionPaid.freight  + sectionPaid.misc;
+            if (rawActual != null) {
+                const m = moneyOf(sectionTotals.raw, rawActual, rawAllTicked);
+                sectionPaid.raw = m.paid;
+                sectionLeft.raw = m.left;
+            }
+            const sum = o => o.raw + o.bangladesh + o.freight + o.misc;
+            const paid = sum(sectionPaid), outstanding = sum(sectionLeft), total = paid + outstanding;
+            const sectionCost = Object.fromEntries(Object.keys(sectionTotals).map(k => [k, sectionPaid[k] + sectionLeft[k]]));
             const ppkgYield = derived.yieldKg > 0 ? total / derived.yieldKg : 0;
-            return { sectionTotals, sectionPaid, total, paid, derived, ppkgYield };
+            return { sectionTotals: sectionCost, sectionEstimates: sectionTotals, sectionPaid, total, estimate: sum(sectionTotals), paid, outstanding, expected: total, derived, ppkgYield };
         }
 
         // Render one rigid line as a table row. Per-kg lines show their rate
@@ -1344,7 +1371,8 @@ const Warehouse = (() => {
             let sectionFooter = '';
             if (sectionKey === 'raw') {
                 const rawActual  = (s.sectionActuals || {}).raw;
-                const variance   = rawActual != null ? rawActual - subtotal : null;
+                const rawEst     = (totals.sectionEstimates || totals.sectionTotals).raw || 0;   // variance against the estimate
+                const variance   = rawActual != null ? rawActual - rawEst : null;
                 const varDisplay = variance == null ? '' :
                     `<span class="ship-var${variance > 0.5 ? ' ship-var--over' : variance < -0.5 ? ' ship-var--under' : ''}">${variance >= 0 ? '+' : ''}$${Math.round(variance).toLocaleString('en-NZ')}</span>`;
                 sectionFooter = `<div class="ship-sec-actual-row">
@@ -1987,9 +2015,9 @@ const Warehouse = (() => {
             currentDetailShipId = s.id;
             const totals  = computeShipTotalsV3(s, forex);
             const d       = totals.derived;
-            const total   = totals.total;
+            const total   = totals.expected;   // actuals where paid, estimates elsewhere
             const paid    = totals.paid;
-            const osNzd   = total - paid;
+            const osNzd   = totals.outstanding;
             const paidPct = total > 0 ? Math.round(paid / total * 100) : 0;
             const ppkg    = totals.ppkgYield > 0 ? totals.ppkgYield.toFixed(2) : null;
 
@@ -2717,7 +2745,7 @@ const Warehouse = (() => {
                 let totalNzd = 0, paidNzd = 0;
                 if (s.schema === 3) {
                     const t = computeShipTotalsV3(s, forex);
-                    totalNzd = t.total; paidNzd = t.paid;
+                    totalNzd = t.expected; paidNzd = t.paid;
                 } else if (s.seq) {
                     const t = computeShipTotalsNew(s, forex);
                     totalNzd = t.total; paidNzd = t.paid;
@@ -2782,7 +2810,7 @@ const Warehouse = (() => {
                 let totalNzd, paidNzd;
                 if (s.schema === 3) {
                     const t = computeShipTotalsV3(s, forex);
-                    totalNzd = t.total;
+                    totalNzd = t.expected;
                     paidNzd  = t.paid;
                 } else if (s.seq) {
                     const t = computeShipTotalsNew(s, forex);
@@ -3378,7 +3406,10 @@ const Warehouse = (() => {
                 const row = fixField.closest('.ship-fix-row');
                 if (!row) return;
                 const f   = fixField.dataset.f;
-                const val = fixField.type === 'number' ? (parseFloat(fixField.value) || 0) : fixField.value;
+                const num = parseFloat(fixField.value);
+                // A cleared Actual NZD is "not paid yet", not $0.
+                const val = fixField.type !== 'number' ? fixField.value
+                    : f === 'actual' ? (Number.isFinite(num) && num !== 0 ? num : null) : (num || 0);
                 if (row.dataset.extraId) {
                     const { shipId, extraId } = row.dataset;
                     config.shipments = (config.shipments || []).map(s => {

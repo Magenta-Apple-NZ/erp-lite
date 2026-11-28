@@ -52,9 +52,22 @@ function toNzd(amount, ccy, forex) {
     return rate ? amount / rate : amount;
 }
 
+// A line's landed cost: once it's paid, what was actually paid (its Actual
+// NZD; Raw Product's "Actual paid (NZD)" covers that whole section); part-paid
+// but not ticked, whichever is further from zero, its estimate or what's been
+// paid; otherwise its estimate (rate × kg at today's exchange rate). The
+// Overview's Total uses the same rule (computeShipTotalsV3 in warehouse.js).
+const actualOf = v => (v === '' || v == null || !Number.isFinite(Number(v)) || Number(v) === 0) ? null : Number(v);
+export function lineCost(est, act, paid) {
+    if (act == null) return est;
+    if (paid) return act;
+    return est >= 0 ? Math.max(est, act) : Math.min(est, act);
+}
+
 function totalsV3(s, forex) {
     const d = derivedV3(s);
-    let total = 0;
+    let total = 0, rawEst = 0, rawAllPaid = true;
+    const rawActual = actualOf((s.sectionActuals || {}).raw);
     for (const def of FIXED_LINE_SCHEMA_V3) {
         const line = (s.fixedLines || {})[def.key];
         if (!line) continue;
@@ -64,13 +77,18 @@ function totalsV3(s, forex) {
             const rate = line.rate != null ? Number(line.rate) : Number(line.amount) || 0;
             amount = rate * (Number(d[def.kgField]) || 0);
         } else if (def.kind === 'allocation') amount = (Number(line.allocFactor) || 0) * (Number(line.annualAmount) || 0);
-        total += toNzd(amount, line.ccy || def.defaultCcy, forex);
+        const est = toNzd(amount, line.ccy || def.defaultCcy, forex);
+        if (def.section === 'raw' && rawActual != null) { rawEst += est; if (est && !line.paid) rawAllPaid = false; continue; }
+        total += lineCost(est, actualOf(line.actual), !!line.paid);
     }
     for (const l of (s.extraLines || [])) {
         const kg  = l.kind === 'perKg' ? (Number(d[l.kgField || 'netKg']) || 0) : 0;
         const raw = l.kind === 'flat' ? (Number(l.amount) || 0) : (Number(l.rate) || 0) * kg;
-        total += toNzd(raw, l.ccy || 'NZD', forex);
+        const est = toNzd(raw, l.ccy || 'NZD', forex);
+        if (l.section === 'raw' && rawActual != null) { rawEst += est; if (est && !l.paid) rawAllPaid = false; continue; }
+        total += lineCost(est, actualOf(l.actual), !!l.paid);
     }
+    if (rawActual != null) total += lineCost(rawEst, rawActual, rawAllPaid);
     return { total, kg: d.yieldKg };
 }
 
