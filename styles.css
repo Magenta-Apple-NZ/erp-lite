@@ -266,43 +266,6 @@ body {
 
 /* ── Dashboard widgets ── */
 #db-widgets { padding: 1rem 1.5rem 0; }
-.db-quick-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.db-quick-card {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.4rem 0.9rem;
-    background: #fff;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    text-decoration: none;
-    color: #1e293b;
-    font-size: 0.82rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: border-color 0.12s, box-shadow 0.12s;
-}
-.db-quick-card:hover { border-color: #1d4ed8; box-shadow: 0 0 0 3px rgba(29,78,216,0.08); color: #1d4ed8; }
-.db-quick-card svg { flex-shrink: 0; opacity: 0.7; }
-.db-forex-bar { display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap; margin-bottom: 0.5rem; font-size: 0.8rem; }
-.db-fx-label { font-weight: 700; color: #475569; font-size: 0.72rem; letter-spacing: 0.04em; }
-.db-fx-pair { display: inline-flex; align-items: center; gap: 0.25rem; }
-.db-fx-code { font-size: 0.7rem; font-weight: 600; color: #94a3b8; }
-.db-fx-rate { font-weight: 600; color: #1e293b; font-variant-numeric: tabular-nums; }
-.db-fx-date { margin-left: auto; font-size: 0.7rem; color: #94a3b8; }
-.db-charts-row { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
-.db-chart-card {
-    flex: 1;
-    min-width: 240px;
-    background: #fff;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    padding: 0.75rem 1rem;
-    min-height: 100px;
-}
-.db-chart-loading { font-size: 0.8rem; color: #94a3b8; }
-.db-chart-inner { display: flex; flex-direction: column; gap: 0.25rem; }
-.db-chart-title { font-size: 0.75rem; font-weight: 600; color: #64748b; }
 
 /* ── Pinned section ── */
 .pinned-section {
@@ -3216,40 +3179,6 @@ select.store-cell { cursor: pointer; }
     flex-shrink: 0;
 }
 
-/* ── Dashboard alerts panel ── */
-.db-alerts {
-    background: white; border: 1px solid #fecaca;
-    border-radius: 10px; padding: 0.85rem 1rem;
-    margin-bottom: 1rem;
-}
-.db-alerts-header {
-    display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 0.6rem;
-}
-.db-alerts-title {
-    font-size: 0.72rem; font-weight: 800; color: #dc2626;
-    text-transform: uppercase; letter-spacing: 0.06em;
-}
-.db-alerts-count { font-size: 0.75rem; color: #ef4444; font-weight: 600; }
-.db-alerts-list { display: flex; flex-direction: column; gap: 0.3rem; }
-.db-alert-item {
-    display: flex; align-items: center; gap: 0.6rem;
-    padding: 0.42rem 0.6rem; border-radius: 6px;
-    text-decoration: none; color: inherit;
-    background: #fef2f2; transition: background 0.1s;
-}
-.db-alert-item:hover { background: #fee2e2; }
-.db-alert-label { flex: 1; font-size: 0.8rem; font-weight: 500; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-alert-status {
-    font-size: 0.67rem; font-weight: 700; border-radius: 4px;
-    padding: 1px 6px; white-space: nowrap;
-}
-.db-alert-status--new      { background: #dbeafe; color: #1e40af; }
-.db-alert-status--reviewed { background: #fef9c3; color: #92400e; }
-.db-alert-meta { font-size: 0.72rem; color: #94a3b8; white-space: nowrap; }
-.db-alert-more { font-size: 0.75rem; color: #94a3b8; padding: 0.25rem 0.5rem; }
-.db-alert-more a { color: #3b82f6; }
-
 /* ── FX tile sparklines ── */
 .imp-fx-tile .sparkline {
     display: block; width: 100%; height: 34px; margin-top: 0.35rem; overflow: visible;
@@ -4816,133 +4745,7 @@ body.body--worker .orders-view-inner { padding-top: 1rem; }
     .ship-detail-side { position: static; max-height: none; overflow: visible; }
 }
 
-/* ────────────────────────────────────────────────────────────────
-   Dashboard module grid
-   Replaces the old "quick actions on top, links below" layout with
-   live data modules. Quick actions get demoted to a slim footer row.
-   ──────────────────────────────────────────────────────────────── */
-
-.db-grid {
-    display: grid;
-    gap: 0.75rem;
-    margin-bottom: 0.75rem;
-}
-.db-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.db-grid-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
-
-@media (max-width: 980px) {
-    .db-grid-2, .db-grid-3 { grid-template-columns: minmax(0, 1fr); }
-}
-
-.db-mod {
-    background: white;
-    border: 1px solid #e2e8f0;
-    border-radius: 0.5rem;
-    padding: 0.85rem 0.95rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    min-width: 0;
-}
-.db-mod-hd {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.5rem;
-}
-.db-mod-title {
-    margin: 0;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #475569;
-    font-weight: 700;
-}
-.db-mod-link {
-    font-size: 0.75rem;
-    color: #3b82f6;
-    text-decoration: none;
-}
-.db-mod-link:hover { text-decoration: underline; }
-.db-mod-body { display: flex; flex-direction: column; gap: 0.35rem; min-height: 1.5rem; }
-.db-mod-loading,
-.db-mod-empty {
-    font-size: 0.82rem;
-    color: #94a3b8;
-    margin: 0.25rem 0;
-    font-style: italic;
-}
-.db-mod--strip { padding: 0.6rem 0.95rem; }
-.db-mod--chart { padding: 0.6rem 0.85rem; }
-.db-mod--chart .db-chart-inner { padding: 0; }
-
-/* Generic row content used by Latest Orders & Incoming Shipments */
-.db-rows { display: flex; flex-direction: column; gap: 0.25rem; }
-.db-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.32rem 0.4rem;
-    border-radius: 4px;
-    font-size: 0.85rem;
-    color: #1e293b;
-    text-decoration: none;
-    border: 1px solid transparent;
-}
-a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
-.db-row-main {
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.db-row-sub  { font-weight: 400; color: #64748b; }
-.db-row-meta { font-size: 0.78rem; color: #64748b; font-variant-numeric: tabular-nums; }
-.db-row-date { font-size: 0.75rem; color: #94a3b8; font-variant-numeric: tabular-nums; }
-.db-row-tag {
-    font-size: 0.7rem;
-    font-weight: 600;
-    padding: 1px 6px;
-    border-radius: 10px;
-    border: 1px solid;
-    white-space: nowrap;
-}
-
-/* ── Incoming Shipments card (dashboard) ── */
-.db-ship-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-    padding: 0.55rem 0.7rem;
-    border: 1px solid #f1f5f9;
-    border-radius: 6px;
-    background: #fafbfc;
-}
-.db-ship-card + .db-ship-card { margin-top: 0.25rem; }
-.db-ship-row1 {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-}
-.db-ship-num {
-    font-weight: 700;
-    font-size: 0.92rem;
-    color: #1e293b;
-    font-variant-numeric: tabular-nums;
-}
-.db-ship-arrival {
-    font-size: 0.8rem;
-    color: #334155;
-}
-.db-ship-arrival-label { color: #94a3b8; font-weight: 500; }
-.db-ship-arrival strong { font-weight: 600; }
-.db-ship-cost {
-    font-size: 0.78rem;
-    color: #64748b;
-    font-variant-numeric: tabular-nums;
-}
+/* ── Shipment milestone bar (Imports list) ── */
 /* Seven milestone segments laid edge-to-edge. Done = full saturation
    (background colour from the inline style); pending = dimmed. */
 .db-ship-ms {
@@ -4960,62 +4763,6 @@ a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
 .db-ms-seg--done { opacity: 1; }
 .db-ms-seg:first-child { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
 .db-ms-seg:last-child  { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
-
-/* Calendar 14-day list */
-.db-cal-day { display: flex; flex-direction: column; gap: 0.15rem; }
-.db-cal-day-hd {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: #94a3b8;
-    font-weight: 700;
-    margin-top: 0.25rem;
-}
-.db-cal-event {
-    display: grid;
-    grid-template-columns: 42px minmax(0, 1fr);
-    align-items: baseline;
-    gap: 0.45rem;
-    padding: 0.18rem 0.35rem;
-    font-size: 0.83rem;
-    border-left: 2px solid transparent;
-}
-.db-cal-event--gcal     { border-left-color: #3b82f6; }
-.db-cal-event--shipment { border-left-color: #f59e0b; background: #fef3c7; border-radius: 0 3px 3px 0; }
-.db-cal-time {
-    font-size: 0.78rem;
-    color: #475569;
-    font-variant-numeric: tabular-nums;
-}
-.db-cal-time--all { color: #94a3b8; }
-.db-cal-title {
-    color: #0f172a;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.db-cal-more {
-    margin-top: 0.25rem;
-    font-size: 0.75rem;
-    color: #94a3b8;
-    font-style: italic;
-}
-
-/* Calendar 28-day strip */
-/* Demoted quick-actions footer — slimmer, lower-key than the original headline cards */
-.db-quick-actions--footer {
-    margin: 0.5rem 0 0;
-    padding-top: 0.75rem;
-    border-top: 1px solid #f1f5f9;
-    gap: 0.4rem;
-}
-.db-quick-actions--footer .db-quick-card {
-    padding: 0.4rem 0.7rem;
-    font-size: 0.8rem;
-    border-color: #f1f5f9;
-    color: #64748b;
-}
-.db-quick-actions--footer .db-quick-card svg { width: 14px; height: 14px; }
 
 /* Payroll tab — rates form, side-by-side CSV cards, payslip preview/PDF. */
 .payroll-rates-row {
@@ -5312,55 +5059,7 @@ a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
     .payslip-daily-table th { background: #1e293b; }
 }
 
-/* ═══════════════════════════════════════════════
-   New Dashboard (May 2026): top button row, two priority
-   charts, and a unified calendar module. Replaces the
-   old groups/pinned/quick-actions/mini-charts layout.
-   ═══════════════════════════════════════════════ */
-
-.db-top-bar {
-    display: flex;
-    align-items: stretch;
-    gap: 0.85rem;
-    margin-bottom: 1rem;
-}
-
-/* Xero alerts banner — slim, sits above the top button row. Amber when
-   any unpaid AR exists; bumps to red when any are overdue. */
-.db-alerts {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    margin-bottom: 0.85rem;
-}
-.db-alerts[hidden] { display: none; }
-.db-alert-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.6rem 1rem;
-    border-radius: 8px;
-    text-decoration: none;
-    font-size: 0.88rem;
-    transition: filter 0.12s;
-    border: 1px solid transparent;
-}
-.db-alert-row:hover { filter: brightness(0.96); }
-.db-alert-main { flex: 1; }
-.db-alert-main strong { font-weight: 700; }
-.db-alert-link {
-    font-size: 0.8rem;
-    font-weight: 600;
-    opacity: 0.8;
-    white-space: nowrap;
-}
-.db-alert-ship-icon { font-size: 16px; line-height: 1; flex-shrink: 0; }
-.db-alert-gst { font-size: 0.72rem; opacity: 0.7; margin-left: 0.15rem; }
-.db-alert-extra {
-    font-size: 0.78rem;
-    opacity: 0.7;
-    font-weight: 500;
-}
+/* Badge on notification rows (app.js). */
 .db-alert-badge {
     font-weight: 700;
     padding: 0.15rem 0.55rem;
@@ -5369,302 +5068,6 @@ a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
     white-space: nowrap;
 }
 .db-alert-badge--red { background: rgba(220,38,38,0.12); color: #991b1b; }
-
-/* Pending Xero push — blue */
-.db-alert-row--push {
-    background: #eff6ff;
-    border-color: #bfdbfe;
-    color: #1e40af;
-}
-/* Upcoming shipment — purple */
-.db-alert-row--ship {
-    background: #faf5ff;
-    border-color: #e9d5ff;
-    color: #6b21a8;
-}
-/* Xero AR unpaid — amber */
-.db-alert-row--xero {
-    background: #fffbeb;
-    border-color: #fde68a;
-    color: #92400e;
-}
-/* Xero AR overdue — red */
-.db-alert-row--overdue {
-    background: #fef2f2;
-    border-color: #fecaca;
-    color: #991b1b;
-}
-@media (max-width: 640px) {
-    .db-alert-row { flex-wrap: wrap; }
-    .db-alert-link { margin-left: auto; }
-}
-.db-top-buttons {
-    display: flex;
-    flex: 1;
-    gap: 0.85rem;
-    flex-wrap: wrap;
-}
-.db-top-btn {
-    flex: 1 1 0;
-    min-width: 140px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 1rem 0.85rem;
-    background: white;
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
-    color: #1e293b;
-    text-decoration: none;
-    font-size: 0.95rem;
-    font-weight: 600;
-    transition: border-color 0.12s, box-shadow 0.12s, transform 0.08s, color 0.12s;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-.db-top-btn:hover {
-    border-color: #1d4ed8;
-    color: #1d4ed8;
-    box-shadow: 0 4px 14px rgba(29, 78, 216, 0.12);
-}
-.db-top-btn:active { transform: translateY(1px); }
-.db-top-btn svg { color: #64748b; }
-.db-top-btn:hover svg { color: #1d4ed8; }
-.db-top-btn--primary {
-    flex: 0 0 auto;
-    min-width: 170px;
-    background: #2563eb;
-    border-color: #2563eb;
-    color: white;
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
-}
-.db-top-btn--primary svg { color: white; }
-.db-top-btn--primary:hover {
-    background: #1d4ed8;
-    border-color: #1d4ed8;
-    color: white;
-    box-shadow: 0 6px 18px rgba(29, 78, 216, 0.32);
-}
-.db-top-btn--primary:hover svg { color: white; }
-
-.db-mod-sub {
-    font-size: 0.72rem;
-    font-weight: 400;
-    color: #94a3b8;
-    margin-left: 0.5rem;
-}
-
-/* ── Charts row (Stock Trajectory + Cumulative Sales side-by-side) ── */
-.db-charts-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.85rem;
-    margin-bottom: 0.85rem;
-}
-@media (max-width: 980px) {
-    .db-charts-row { grid-template-columns: 1fr; }
-}
-
-/* ── Calendar module: compact "next 30 days" timeline ── */
-#db-calendar-module .db-mod-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-}
-/* Category-toggle row above the 30-day strip (matches /calendar). */
-.db-cal-toggles {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-}
-.db-cal-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.3rem 0.6rem;
-    border: 1px solid #e2e8f0;
-    background: white;
-    color: #94a3b8;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: color 0.12s, border-color 0.12s, background 0.12s;
-}
-.db-cal-toggle--on { color: #1e293b; border-color: #cbd5e1; background: #f8fafc; }
-.db-cal-toggle:hover { border-color: #94a3b8; }
-.db-cal-toggle-dot {
-    width: 8px; height: 8px;
-    border-radius: 50%;
-    background: #cbd5e1;
-}
-.db-cal-toggle--on .db-cal-toggle-dot--holiday  { background: #ef4444; }
-.db-cal-toggle--on .db-cal-toggle-dot--tax      { background: #f59e0b; }
-.db-cal-toggle--on .db-cal-toggle-dot--shipment { background: #10b981; }
-.db-cal-toggle--on .db-cal-toggle-dot--gcal     { background: #3b82f6; }
-.db-strip-scroller {
-    display: grid;
-    grid-template-columns: repeat(30, minmax(38px, 1fr));
-    gap: 4px;
-    overflow-x: auto;
-    padding-bottom: 4px;
-}
-.db-strip-cell {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 0.15rem;
-    padding: 0.4rem 0.2rem 0.35rem;
-    background: #f8fafc;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    cursor: pointer;
-    font-variant-numeric: tabular-nums;
-    min-height: 64px;
-    transition: background 0.1s, border-color 0.1s, box-shadow 0.1s;
-}
-.db-strip-cell:hover { background: #e2e8f0; }
-.db-strip-cell--weekend { background: #f1f5f9; }
-.db-strip-cell--has     { background: #eff6ff; }
-.db-strip-cell--has.db-strip-cell--weekend { background: #e0e7ff; }
-.db-strip-cell--today {
-    background: #dbeafe;
-    border-color: #3b82f6;
-}
-.db-strip-cell--selected {
-    box-shadow: 0 0 0 2px #2563eb;
-    background: #dbeafe;
-}
-.db-strip-dow {
-    font-size: 0.62rem;
-    font-weight: 700;
-    color: #94a3b8;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-.db-strip-dom {
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: #1e293b;
-    line-height: 1.1;
-}
-.db-strip-dots {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    align-items: center;
-    justify-content: center;
-    margin-top: 0.1rem;
-    min-height: 8px;
-}
-.db-strip-dot {
-    width: 6px; height: 6px;
-    border-radius: 50%;
-    background: #94a3b8;
-}
-.db-strip-dot--holiday  { background: #ef4444; }
-.db-strip-dot--tax      { background: #f59e0b; }
-.db-strip-dot--shipment { background: #10b981; }
-.db-strip-dot--gcal     { background: #3b82f6; }
-.db-strip-more {
-    font-size: 0.6rem;
-    color: #64748b;
-    margin-left: 1px;
-}
-
-/* Events panels under the strip — selected-day events (left) and a
-   chronological "next 10 events" list (right). Stack on narrow screens. */
-.db-cal-panels {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.75rem;
-}
-@media (max-width: 720px) {
-    .db-cal-panels { grid-template-columns: 1fr; }
-}
-.db-cal-events {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    padding: 0.75rem 0.9rem;
-}
-.db-cal-events-hd {
-    font-size: 0.85rem;
-    font-weight: 700;
-    color: #1e293b;
-    margin-bottom: 0.55rem;
-    padding-bottom: 0.45rem;
-    border-bottom: 1px solid #e2e8f0;
-}
-/* Date pill on the "Next 10 events" list — the per-day panel doesn't
-   need it because the header already names the day. */
-.db-cal-ev-date {
-    display: inline-block;
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: #475569;
-    background: #e2e8f0;
-    padding: 0.1rem 0.45rem;
-    border-radius: 999px;
-    margin-bottom: 0.2rem;
-    width: fit-content;
-}
-/* Linked event rows: subtle affordance so the user knows it'll click
-   through to the shipment detail (or the GCal event). */
-.db-cal-ev--link { padding: 0; }
-.db-cal-ev--link > a {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.5rem 0.6rem;
-    color: inherit;
-    text-decoration: none;
-    border-radius: 0 5px 5px 0;
-}
-.db-cal-ev--link > a:hover { background: rgba(15, 23, 42, 0.04); }
-.db-cal-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.db-cal-ev {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.5rem 0.6rem;
-    border-left: 3px solid #cbd5e1;
-    background: white;
-    border-radius: 0 5px 5px 0;
-    font-size: 0.82rem;
-}
-.db-cal-ev--holiday  { border-left-color: #ef4444; }
-.db-cal-ev--tax      { border-left-color: #f59e0b; background: #fffbeb; }
-.db-cal-ev--shipment { border-left-color: #10b981; background: #ecfdf5; }
-.db-cal-ev--gcal     { border-left-color: #3b82f6; }
-.db-cal-ev--empty {
-    color: #94a3b8;
-    font-style: italic;
-    border-left: none;
-    background: transparent;
-    padding-left: 0;
-}
-.db-cal-ev-type {
-    font-size: 0.62rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #64748b;
-}
-.db-cal-ev-label { color: #1e293b; }
-
-/* Mobile: stack the calendar grid and sidebar. */
-@media (max-width: 900px) {
-    .db-top-btn { min-width: 110px; padding: 0.85rem 0.6rem; font-size: 0.85rem; }
-    .db-top-btn--primary { width: 100%; }
-    .db-top-bar { flex-direction: column; }
-    #db-calendar-module .db-mod-body {
-        grid-template-columns: 1fr;
-    }
-    .db-cal-side { max-height: none; }
-}
 
 /* ══════════════════════════════════════════════════════════════
    LC Checker
@@ -6409,15 +5812,6 @@ a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
     border-radius: 4px; line-height: 1; transition: color 0.15s, background 0.15s;
 }
 .notif-dismiss-btn:hover { color: #475569; background: #f1f5f9; }
-
-.db-alert-confirm-btn {
-    font-size: 0.75rem; font-weight: 600; padding: 0.2rem 0.6rem;
-    border-radius: 5px; border: 1px solid #16a34a; background: #f0fdf4;
-    color: #15803d; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-    transition: background 0.15s;
-}
-.db-alert-confirm-btn:hover:not(:disabled) { background: #dcfce7; }
-.db-alert-confirm-btn:disabled { opacity: 0.6; cursor: default; }
 
 .notif-footer { margin-top: 1.25rem; }
 .notif-restore-btn {
@@ -7165,94 +6559,6 @@ a.db-row:hover { background: #f8fafc; border-color: #e2e8f0; }
 .ship-lc-del-btn { color: #94a3b8; font-size: 0.75rem; padding: 0 0.25rem; }
 .ship-lc-del-btn:hover { color: #dc2626; }
 
-/* ── Dashboard main grid: charts stacked left, calendar + P&L right ── */
-/* Three-column dashboard: charts (widest) · Xero data · calendar */
-.db-cols {
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.85rem;
-    align-items: start;
-    margin-bottom: 0.85rem;
-}
-.db-col {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    min-width: 0;
-}
-@media (max-width: 1280px) {
-    /* Charts span the top row; Xero + calendar share the row beneath. */
-    .db-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .db-col--charts { grid-column: 1 / -1; }
-}
-@media (max-width: 800px) {
-    .db-cols { grid-template-columns: 1fr; }
-    .db-col--charts { grid-column: auto; }
-}
-/* Calendar in a narrow column: stack the two event panels, tighten the strip. */
-.db-col--cal .db-cal-panels { grid-template-columns: 1fr; }
-.db-col--cal .db-strip-scroller { grid-template-columns: repeat(14, minmax(30px, 1fr)); }
-
-/* ── Sticky (manually dismissed) alerts ── */
-.db-alert-row--cal { background: #fffbeb; border-color: #fde68a; }
-.db-alert-row--sticky { cursor: default; }
-.db-alert-dismiss-btn {
-    margin-left: 0.5rem;
-    border: 1px solid #e2e8f0;
-    background: white;
-    color: #64748b;
-    border-radius: 6px;
-    font-size: 0.8rem;
-    line-height: 1;
-    padding: 0.3rem 0.5rem;
-    cursor: pointer;
-    flex-shrink: 0;
-}
-.db-alert-dismiss-btn:hover { color: #1e293b; border-color: #94a3b8; }
-
-/* ── Xero P&L widget ── */
-.db-pnl-period { font-size: 0.72rem; color: #94a3b8; }
-.db-pnl-tiles {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.5rem;
-    margin-bottom: 0.35rem;
-}
-/* Four tiles (with Cost of Sales) → 2×2 so labels have room to breathe. */
-.db-pnl-tiles--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.db-pnl-tile {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    padding: 0.5rem 0.6rem;
-    min-width: 0;
-}
-.db-pnl-tile--pos { background: #f0fdf4; border-color: #bbf7d0; }
-.db-pnl-tile--neg { background: #fef2f2; border-color: #fecaca; }
-.db-pnl-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 600; }
-.db-pnl-value { font-size: 1.05rem; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.db-pnl-sub { font-size: 0.7rem; min-height: 1em; }
-.db-pnl-delta { font-weight: 600; }
-.db-pnl-delta--up { color: #15803d; }
-.db-pnl-delta--down { color: #b91c1c; }
-.db-pnl-tile--exp .db-pnl-delta--up { color: #b91c1c; }   /* rising expenses read as bad */
-.db-pnl-tile--exp .db-pnl-delta--down { color: #15803d; }
-
-/* Accounts-receivable line (folded in from notifications) */
-.db-pnl-ar {
-    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-    margin-top: 0.7rem; padding: 0.55rem 0.7rem;
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
-    text-decoration: none; color: #334155; font-size: 0.82rem;
-    transition: background 0.12s, border-color 0.12s;
-}
-.db-pnl-ar:hover { background: #f1f5f9; border-color: #cbd5e1; }
-.db-pnl-ar--overdue { background: #fef2f2; border-color: #fecaca; }
-.db-pnl-ar--overdue:hover { background: #fee2e2; border-color: #fca5a5; }
-.db-pnl-ar-label { color: #64748b; font-weight: 600; }
-.db-pnl-ar-value { display: inline-flex; align-items: center; gap: 0.45rem; color: #1e293b; }
-.db-pnl-ar-arrow { color: #94a3b8; }
-
 /* ═══════════════════════════════════════════════════════════════════════
    Stock (stock.js) — Warehouse dashboard / counts, Admin → Stock
    Status palette is reserved (ok / watch / low / critical / out / unknown),
@@ -7813,3 +7119,141 @@ textarea.sd-input { resize: vertical; }
 .lc2-row .lc-upload-confirm { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.45rem 0.65rem; margin-top: 0.25rem; border-radius: 6px; }
 .lc2 .sd-docrow-act [data-tip]:hover::after, .lc2 .sd-top-right [data-tip]:hover::after { left: auto; right: 0; }
 .lc2-row .lc-upload-confirm .lc-upload-confirm-fname { flex: 0 1 auto; flex-basis: auto; font-weight: 600; }
+
+/* ══════════════════════════════════════════════════════════════
+   Dashboard (dashboard.js)
+   ══════════════════════════════════════════════════════════════ */
+.dbx { max-width: 1200px; margin: 0 auto; padding: 0.25rem 0 2rem; display: flex; flex-direction: column; gap: 16px; color: #0f172a; }
+.dbx a { color: #2563eb; text-decoration: none; }
+.dbx a:hover { color: #1d4ed8; }
+.dbx-hd { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.dbx-hd h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; color: #0f172a; }
+.dbx-date { margin-left: auto; color: #475569; font-size: 0.875rem; }
+.dbx .dbx-add { display: inline-flex; align-items: center; background: #2563eb; color: #fff; font-weight: 600; font-size: 0.875rem; padding: 9px 16px; border-radius: 8px; }
+.dbx .dbx-add:hover { background: #1d4ed8; color: #fff; }
+.dbx .up { color: #15803d; }
+.dbx .down { color: #b91c1c; }
+.dbx .warn { color: #b45309; }
+.dbx .mute { color: #64748b; font-weight: 500; }
+
+/* Tiles: label, value, delta, sparkline */
+.dbx-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.dbx-tile { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 14px 10px; display: flex; flex-direction: column; gap: 4px; min-height: 124px; box-sizing: border-box; min-width: 0; }
+.dbx-tl { font-size: 13px; color: #475569; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dbx-tv { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; min-height: 30px; }
+.dbx-tv small { font-size: 15px; font-weight: 600; color: #475569; margin-left: 3px; letter-spacing: 0; }
+.dbx-td { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 17px; }
+.dbx-spark { display: block; width: 100%; height: 30px; margin-top: auto; flex: none; }
+.dbx-spark path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.dbx-spark-cy { stroke-width: 2; }
+.dbx-spark-ly { stroke: #94a3b8; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.dbx-steps { display: flex; align-items: center; }
+.dbx-steps i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #cbd5e1; background: #fff; flex: none; box-sizing: border-box; }
+.dbx-steps i.on { background: #16a34a; border-color: #16a34a; }
+.dbx-steps b { flex: 1; height: 2px; background: #e2e8f0; }
+.dbx-steps b.on { background: #16a34a; }
+.dbx-share { display: flex; align-items: center; }
+.dbx-share span { flex: 1; height: 8px; border-radius: 4px; background: #e2e8f0; overflow: hidden; }
+.dbx-share i { display: block; height: 100%; background: #dc2626; }
+
+/* Loading placeholders hold each block's footprint */
+.dbx-sk { display: inline-block; height: 0.8em; max-width: 100%; border-radius: 4px; vertical-align: middle; background: linear-gradient(90deg, #eef2f7, #f8fafc, #eef2f7); background-size: 200% 100%; animation: dbx-sk 1.2s ease-in-out infinite; }
+.dbx-sk--block { display: block; width: 100%; border-radius: 8px; }
+@keyframes dbx-sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .dbx-sk { animation: none; } }
+
+/* Cards */
+.dbx-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px; min-width: 0; box-sizing: border-box; }
+.dbx-ch { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; min-height: 28px; }
+.dbx-ch h2 { margin: 0; font-size: 16px; font-weight: 650; color: #0f172a; }
+.dbx-lk { margin-left: auto; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.dbx-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+.dbx-empty { color: #64748b; font-size: 14px; margin: 0; }
+.dbx-sub { color: #64748b; }
+.dbx-go { margin-left: auto; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.dbx-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dbx-dot--red { background: #dc2626; }
+.dbx-dot--amber { background: #f59e0b; }
+.dbx-dot--green { background: #16a34a; }
+.dbx-dot--blue { background: #2563eb; }
+
+/* Next six weeks: one row per lane, a column per day */
+.dbx-tl-scroll { overflow-x: auto; }
+.dbx-tline { display: grid; grid-template-columns: 120px minmax(0, 1fr); }
+.dbx-tl-name { position: sticky; left: 0; z-index: 3; background: #fff; display: flex; align-items: center; padding-right: 8px; border-top: 1px solid #f1f5f9; font-size: 12.5px; font-weight: 650; color: #475569; }
+.dbx .dbx-tl-name a { color: #475569; }
+.dbx .dbx-tl-name a:hover { color: #1d4ed8; }
+.dbx-tl-name--hd { border-top: 0; }
+.dbx-tl-wk { position: relative; height: 22px; }
+.dbx-tl-wk span { position: absolute; top: 2px; padding-left: 5px; font-size: 11.5px; font-weight: 600; color: #64748b; white-space: nowrap; }
+.dbx-tl-wk .dbx-wk-today { color: #0f172a; font-weight: 700; }
+.dbx-tl-trk { position: relative; border-top: 1px solid #f1f5f9; }
+.dbx-gl { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #e2e8f0; }
+.dbx-hol { position: absolute; top: 0; bottom: 0; background: #f1f5f9; }
+.dbx-now { position: absolute; top: 0; bottom: 0; left: 0; width: 0; border-left: 2px solid #0f172a; z-index: 2; }
+.dbx-tl-none { position: absolute; left: 12px; top: 14px; font-size: 12.5px; color: #64748b; }
+.dbx-bars { position: absolute; left: 0; right: 0; top: 10px; height: 26px; }
+.dbx-bar { position: absolute; top: 0; height: 26px; line-height: 24px; padding: 0 10px; box-sizing: border-box; border: 1px solid #fff; border-radius: 6px; font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dbx-bar--out { background: #fee2e2; color: #991b1b; }
+.dbx-bar--in { background: #dcfce7; color: #14532d; }
+.dbx-ev { position: absolute; z-index: 1; display: flex; align-items: center; gap: 6px; line-height: 18px; font-size: 12.5px; font-weight: 550; white-space: nowrap; color: #0f172a; }
+.dbx a.dbx-ev { color: #0f172a; }
+.dbx a.dbx-ev:hover > span { text-decoration: underline; }
+.dbx-ev .dbx-dot { margin-left: -5px; }
+.dbx-ev--l { flex-direction: row-reverse; }
+.dbx-ev--l .dbx-dot { margin-left: 0; margin-right: -5px; }
+.dbx-ev b { font-weight: 700; }
+.dbx .dbx-ev--key { color: #14532d; }
+.dbx-when { color: #64748b; font-weight: 500; }
+
+/* Needs attention */
+.dbx-attn { display: flex; flex-direction: column; }
+.dbx-ar { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #f1f5f9; font-size: 14px; min-height: 20px; }
+.dbx-ar:first-child { border-top: 0; padding-top: 2px; }
+.dbx-ar-t { flex: 1; min-width: 0; }
+.dbx-ar-t b { font-weight: 650; }
+
+/* Profit and loss */
+.dbx-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.dbx-fig { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dbx-fig-l { font-size: 12.5px; color: #475569; }
+.dbx-fig-v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dbx-arl { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: #fef2f2; font-size: 13.5px; min-height: 20px; }
+.dbx-arl--none { background: #f8fafc; }
+
+/* Sales chart */
+.dbx-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: #f1f5f9; }
+.dbx-seg button { border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: #475569; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+.dbx-seg button.on { background: #fff; color: #1d4ed8; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+.dbx-chart { display: block; }
+.dbx-grid line { stroke: #eef2f7; }
+.dbx-grid text { font-size: 11.5px; fill: #94a3b8; }
+.dbx-xl text { font-size: 11.5px; fill: #64748b; }
+.dbx-guide { stroke: #94a3b8; stroke-dasharray: 3 3; }
+.dbx-lg { display: flex; gap: 16px; margin-top: 6px; font-size: 12.5px; color: #475569; }
+.dbx-lg span { display: inline-flex; align-items: center; gap: 6px; }
+.dbx-sw { display: inline-block; width: 16px; height: 0; border-top: 2.5px solid; flex: none; }
+.dbx-sw--ly { border-top: 2px dashed; }
+
+/* Tooltip */
+.dbx-tip { position: fixed; z-index: 1000; display: none; pointer-events: none; min-width: 170px; max-width: 320px; padding: 8px 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12); font-size: 12.5px; color: #0f172a; }
+.dbx-tip > b { display: block; margin-bottom: 4px; font-weight: 700; }
+.dbx-tip-r { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.dbx-tip-r span { flex: 1; color: #475569; }
+.dbx-tip-r b { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1100px) { .dbx-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .dbx-row { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+    #db-widgets { padding: 12px 16px 0; }
+    .dbx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .dbx-tv { font-size: 22px; }
+    .dbx-date { margin-left: 0; order: 3; width: 100%; }
+    .dbx-hd .dbx-add { margin-left: auto; }
+    .dbx-card { padding: 14px; }
+    .dbx-ar { align-items: flex-start; }
+    .dbx-nar { display: none; }
+    .dbx-ch { flex-wrap: wrap; }
+    .dbx-ch .dbx-seg { order: 3; }
+    .dbx-tl-name { font-size: 12px; }
+}

@@ -51,7 +51,7 @@ function loadConfig() {
 
 function applyConfig(config) {
     currentConfig = config;
-    renderDashboardWidgets(config);
+    renderDashboardWidgets();
     updateTimestamp();
 }
 
@@ -63,176 +63,11 @@ function updateTimestamp() {
 }
 
 // ── Dashboard ────────────────────────────────────────────────────────────
-// New fixed layout: a button row up top, two priority charts (Stock
-// Trajectory + Cumulative Sales), and a unified calendar module that
-// merges the old "next 14 days" list with a clickable month grid.
-
-const DB_ICONS = {
-    orders:    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h10"/></svg>',
-    shipments: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 3v5h-7"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>',
-    sales:     '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>',
-    xero:      '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12l2.5 2.5L16 9"/></svg>',
-    plus:      '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
-};
-
-function renderDashboardWidgets(config) {
-    const el = document.getElementById('db-widgets');
-    if (!el) return;
-
-    const topRow = `
-        <div class="db-top-bar">
-            <div class="db-top-buttons">
-                <a class="db-top-btn" href="#orders">${DB_ICONS.orders}<span>Orders</span></a>
-                <a class="db-top-btn" href="#imports">${DB_ICONS.shipments}<span>Shipments</span></a>
-                <a class="db-top-btn" href="#sales">${DB_ICONS.sales}<span>Sales History</span></a>
-                <a class="db-top-btn" href="https://go.xero.com" target="_blank" rel="noopener">${DB_ICONS.xero}<span>Xero ↗</span></a>
-            </div>
-            <a class="db-top-btn db-top-btn--primary" href="#orders/new">${DB_ICONS.plus}<span>Add Order</span></a>
-        </div>`;
-
-    // Layout: three columns — Sales/Stock charts (widest), Xero data, and the
-    // calendar. Notification banners were removed (they duplicated the calendar);
-    // the Notifications view + nav badge still surface them.
-    el.innerHTML = `
-        ${topRow}
-        <div class="db-cols">
-            <div class="db-col db-col--charts">
-                <section class="db-mod db-mod--chart" id="db-stock-trajectory">
-                    <div class="db-mod-hd"><h3 class="db-mod-title">Stock Trajectory <span class="chart-info" title="Projected kg-on-hand 18 months forward from the stocktake date. Bold line = active scenario (Average / Good / Great); faded lines are the other two for reference. Triangle markers are shipment arrivals. A red fill means stock goes below zero.">&#9432;</span></h3><a class="db-mod-link" href="#imports">Open Imports →</a></div>
-                    <div class="db-mod-body"><span class="db-mod-loading">Loading…</span></div>
-                </section>
-                <section class="db-mod db-mod--chart" id="db-cumulative-sales">
-                    <div class="db-mod-hd"><h3 class="db-mod-title">Cumulative Sales <span class="db-mod-sub">last 3 years</span> <span class="chart-info" title="Running total of kg sold within each year, up to the latest month with sales. Toggle Calendar (Jan→Dec, last 3 calendar years) vs Financial (NZ FY Apr→Mar, last 3 financial years). Compare year-on-year pace at a glance — the current line should sit on or above the prior years' curves at the same point if you're tracking ahead.">&#9432;</span></h3><a class="db-mod-link" href="#sales">Open Sales →</a></div>
-                    <div class="db-mod-body"><span class="db-mod-loading">Loading…</span></div>
-                </section>
-            </div>
-            <div class="db-col db-col--xero">
-                <section class="db-mod db-mod--chart" id="db-xero-pnl">
-                    <div class="db-mod-hd"><h3 class="db-mod-title">Profit &amp; Loss <span class="db-mod-sub">FY to date · Xero</span> <span class="chart-info" title="Income, expenses and net profit for the current NZ financial year to date (from Xero's Profit &amp; Loss report), compared with the same period last year. Bars = net profit by month across the financial year to date (Apr → Mar). Refreshed hourly.">&#9432;</span></h3><a class="db-mod-link" href="https://go.xero.com/app/!8QbL4/reports/profit-and-loss" target="_blank" rel="noopener">Open in Xero ↗</a></div>
-                    <div class="db-mod-body"><span class="db-mod-loading">Loading…</span></div>
-                </section>
-            </div>
-            <aside class="db-col db-col--cal">
-                <section class="db-mod db-mod--cal" id="db-calendar-module">
-                    <div class="db-mod-hd"><h3 class="db-mod-title" id="db-cal-title">Next ${DB_STRIP_DAYS} days <span class="chart-info" title="Timeline of the next ${DB_STRIP_DAYS} days. Dot colours: red = public holiday · amber = tax due date · green = shipment arrival or milestone · blue = Google Calendar event. Click a day for its events; the list underneath shows the next 10 events beyond that.">&#9432;</span></h3><a class="db-mod-link" href="#calendar">Open Calendar →</a></div>
-                    <div class="db-mod-body"><span class="db-mod-loading">Loading…</span></div>
-                </section>
-            </aside>
-        </div>`;
-
-    // Delegate the two priority charts to the views that own them —
-    // identical chart code, identical toggles (scenario for the
-    // forecast; Cal/FY for cumulative sales).
-    Warehouse.renderDashboardForecast(document.querySelector('#db-stock-trajectory .db-mod-body'));
-    SalesView.renderDashboardCumulative(document.querySelector('#db-cumulative-sales .db-mod-body'));
-    loadDashboardCalendar();
-    loadDashboardPnl();
+// The page itself is DashboardView (dashboard.js); the nav badge still
+// counts active notifications.
+function renderDashboardWidgets() {
+    DashboardView.render(document.getElementById('db-widgets'));
     loadDashboardAlerts();
-}
-
-// ── Xero P&L widget ──────────────────────────────────────────────────────
-// Reads /api/xero/pnl (FY-to-date vs prior FY, plus 12 monthly net-profit
-// bars). Degrades to a connect / reconnect prompt when Xero isn't linked
-// or the token predates the reports scope.
-
-const _pnlMoney = n => {
-    const v = Math.round(Number(n) || 0);
-    const abs = Math.abs(v);
-    const s = abs >= 100000 ? (abs / 1000).toFixed(0) + 'k' : abs.toLocaleString('en-NZ');
-    return (v < 0 ? '−$' : '$') + s;
-};
-
-// Accounts-receivable line for the Xero module (folded in from notifications).
-function pnlArLine(xero) {
-    if (!xero || !xero.unpaidCount) return '';
-    const overdue = xero.overdueCount > 0
-        ? `<span class="db-alert-badge db-alert-badge--red">${xero.overdueCount} overdue · ${_pnlMoney(xero.overdueTotal)}</span>` : '';
-    return `<a class="db-pnl-ar${xero.overdueCount > 0 ? ' db-pnl-ar--overdue' : ''}" href="https://go.xero.com/AccountsReceivable/Search.aspx" target="_blank" rel="noopener">
-        <span class="db-pnl-ar-label">Accounts receivable</span>
-        <span class="db-pnl-ar-value"><strong>${xero.unpaidCount} unpaid</strong> · ${_pnlMoney(xero.unpaidTotal)} owed ${overdue}<span class="db-pnl-ar-arrow">↗</span></span>
-    </a>`;
-}
-
-async function loadDashboardPnl() {
-    const body = document.querySelector('#db-xero-pnl .db-mod-body');
-    if (!body) return;
-    let resp, data = {}, xeroAlerts = null;
-    try {
-        const [pnlR, alertsR] = await Promise.all([
-            fetch('/api/xero/pnl'),
-            fetch('/api/xero/alerts').then(r => r.ok ? r.json() : null).catch(() => null),
-        ]);
-        resp = pnlR;
-        data = await pnlR.json().catch(() => ({}));
-        xeroAlerts = alertsR;
-    } catch (e) {
-        body.innerHTML = `<p class="db-mod-empty">Could not reach the Hub API.</p>`;
-        return;
-    }
-    if (resp.status === 401) {
-        body.innerHTML = `<p class="db-mod-empty">Xero not connected. <a href="/api/xero/auth">Connect Xero →</a></p>`;
-        return;
-    }
-    if (data.needsReauth) {
-        body.innerHTML = `<p class="db-mod-empty">Xero needs the <strong>Reports</strong> permission for this widget — <a href="/api/xero/auth">reconnect Xero →</a> (one-off).</p>`;
-        return;
-    }
-    if (!resp.ok || !data.fy) {
-        body.innerHTML = `<p class="db-mod-empty">P&amp;L unavailable${data.error ? ': ' + _notifEsc(data.error) : ''}.</p>`;
-        return;
-    }
-
-    const fy = data.fy, prior = data.priorFy || {};
-    const delta = (cur, prev) => {
-        if (!prev) return '';
-        const pct = Math.round(((cur - prev) / Math.abs(prev)) * 100);
-        const up = pct >= 0;
-        return `<span class="db-pnl-delta ${up ? 'db-pnl-delta--up' : 'db-pnl-delta--down'}" title="vs same period ${_notifEsc(prior.label || 'last FY')}: ${_pnlMoney(prev)}">${up ? '▲' : '▼'} ${Math.abs(pct)}%</span>`;
-    };
-    const tile = (label, cur, prev, cls = '') => `
-        <div class="db-pnl-tile ${cls}">
-            <div class="db-pnl-label">${label}</div>
-            <div class="db-pnl-value">${_pnlMoney(cur)}</div>
-            <div class="db-pnl-sub">${delta(cur, prev)}</div>
-        </div>`;
-
-    const m = data.monthly || { labels: [], netProfit: [] };
-    const chartId = 'db-pnl-chart';
-    window._chartQ[chartId] = {
-        type: 'bar',
-        data: {
-            labels: m.labels,
-            datasets: [{
-                label: 'Net profit',
-                data: m.netProfit,
-                backgroundColor: (m.netProfit || []).map(v => v >= 0 ? '#10b981' : '#ef4444'),
-                borderRadius: 2, borderSkipped: false,
-            }],
-        },
-        options: {
-            animation: false, responsive: true, maintainAspectRatio: false,
-            plugins: {
-                legend: { display: false },
-                tooltip: { callbacks: { label: ctx => ` Net profit: ${_pnlMoney(ctx.parsed.y)}` } },
-            },
-            scales: {
-                x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#64748b' } },
-                y: { grid: { color: '#f1f5f9' }, ticks: { font: { size: 10 }, color: '#94a3b8', callback: v => Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + 'k' : v } },
-            },
-        },
-    };
-
-    body.innerHTML = `
-        <div class="db-pnl-period">${_notifEsc(fy.label || 'FY to date')} · ${_notifEsc(fy.from || '')} → ${_notifEsc(fy.to || '')}</div>
-        <div class="db-pnl-tiles${fy.cogs ? ' db-pnl-tiles--four' : ''}">
-            ${tile('Income', fy.income, prior.income)}
-            ${fy.cogs ? tile('Cost of sales', fy.cogs, prior.cogs, 'db-pnl-tile--exp') : ''}
-            ${tile('Expenses', fy.expenses, prior.expenses, 'db-pnl-tile--exp')}
-            ${tile('Net profit', fy.netProfit, prior.netProfit, fy.netProfit >= 0 ? 'db-pnl-tile--pos' : 'db-pnl-tile--neg')}
-        </div>
-        <div style="position:relative;height:150px;width:100%"><canvas data-chart-id="${chartId}"></canvas></div>
-        ${pnlArLine(xeroAlerts)}`;
-    initCharts(body);
 }
 
 // ── Notification system ──────────────────────────────────────────────────
@@ -364,8 +199,8 @@ async function fetchNotificationItems() {
         });
     }
 
-    // (Xero AR unpaid/overdue invoices now live in the dashboard Xero P&L
-    //  module — see loadDashboardPnl — rather than as a notification.)
+    // (Overdue Xero invoices live on the dashboard — Needs attention and the
+    //  P&L card in dashboard.js — rather than as a notification.)
 
     // 3. Sticky calendar reminders — tax due dates and keyword-matched
     //    Google Calendar events (e.g. "Pay Suppliers"). Unlike the items
@@ -511,162 +346,6 @@ async function loadNotificationsView(container) {
     });
 }
 
-// ── Calendar module ──────────────────────────────────────────────────────
-// A month grid with clickable days. Clicking a day reveals its events in
-// a side panel. Events come from /api/calendar/events (Google Calendar),
-// shipments from /api/import/forecast, and statutory holidays/tax dates
-// from config.json. Replaces the old "Next 14 days" list + "Next 28 days"
-// strip with a single, more useful widget.
-
-// Dashboard calendar state. Events are loaded by CalendarView.loadEvents
-// so the dedicated /calendar tab and this widget show identical data.
-const _cal = {
-    selectedDate: null,
-    eventsByDate: {},
-    availableTypes: ['holiday', 'tax', 'shipment'],
-    toggles: null,  // initialised on first load to all availableTypes
-};
-// Days shown on the dashboard timeline strip. 14 fits the right-hand
-// column without horizontal scrolling; the "next 10 events" list covers
-// what lies beyond.
-const DB_STRIP_DAYS = 14;
-
-async function loadDashboardCalendar() {
-    const body = document.querySelector('#db-calendar-module .db-mod-body');
-    if (!body) return;
-    if (typeof CalendarView === 'undefined' || !CalendarView.loadEvents) return;
-
-    const { eventsByDate, availableTypes } = await CalendarView.loadEvents({ rangeDays: 60 });
-    _cal.eventsByDate   = eventsByDate;
-    _cal.availableTypes = availableTypes;
-    if (!_cal.toggles) _cal.toggles = new Set(availableTypes);
-
-    _renderCalendarModule();
-}
-
-function _renderCalendarModule() {
-    const body = document.querySelector('#db-calendar-module .db-mod-body');
-    if (!body) return;
-
-    const today = new Date();
-    const todayStr = _ymd(today);
-    const selDate = _cal.selectedDate || todayStr;
-    const visible = ev => _cal.toggles.has(ev.type);
-
-    // Category-toggle bar — matches the dedicated /calendar view so a user
-    // can hide e.g. shipments and just see holidays + GCal here too.
-    const TYPE_LABELS = {
-        holiday:  'Holidays',
-        tax:      'Tax',
-        shipment: 'Shipments',
-        gcal:     'Google Cal',
-    };
-    const togglesHtml = _cal.availableTypes.map(t =>
-        `<button type="button" class="db-cal-toggle${_cal.toggles.has(t) ? ' db-cal-toggle--on' : ''}" data-toggle="${t}">
-            <span class="db-cal-toggle-dot db-cal-toggle-dot--${t}"></span>${TYPE_LABELS[t] || t}
-        </button>`
-    ).join('');
-
-    // Primary: horizontal strip of the next DB_STRIP_DAYS days starting
-    // today. Each cell shows the weekday + date and stacks event dots.
-    const stripCells = [];
-    for (let i = 0; i < DB_STRIP_DAYS; i++) {
-        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-        const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        const events = (_cal.eventsByDate[date] || []).filter(visible);
-        const dow = d.getDay();
-        const isWeekend = dow === 0 || dow === 6;
-        const isToday = date === todayStr;
-        const isSel = date === selDate;
-        const dots = events.slice(0, 4).map(e => `<span class="db-strip-dot db-strip-dot--${e.type}"></span>`).join('');
-        const extra = events.length > 4 ? `<span class="db-strip-more">+${events.length - 4}</span>` : '';
-        const cls = [
-            'db-strip-cell',
-            isToday ? 'db-strip-cell--today' : '',
-            isSel ? 'db-strip-cell--selected' : '',
-            isWeekend ? 'db-strip-cell--weekend' : '',
-            events.length ? 'db-strip-cell--has' : '',
-        ].filter(Boolean).join(' ');
-        stripCells.push(`<button type="button" class="${cls}" data-date="${date}">
-            <span class="db-strip-dow">${'SMTWTFS'[dow]}</span>
-            <span class="db-strip-dom">${d.getDate()}</span>
-            <span class="db-strip-dots">${dots}${extra}</span>
-        </button>`);
-    }
-
-    // Render one event as a clickable row when there's somewhere to go
-    // (a shipment id → Imports detail, or a Google Calendar htmlLink).
-    function evRow(e, dateLbl) {
-        const inner = (dateLbl ? `<span class="db-cal-ev-date">${dateLbl}</span>` : '') +
-            `<span class="db-cal-ev-label">${_ehDb(e.label)}</span>` +
-            (!dateLbl ? `<span class="db-cal-ev-type">${e.type}</span>` : '');
-        const cls = `db-cal-ev db-cal-ev--${e.type}`;
-        if (e.shipId) {
-            return `<li class="${cls} db-cal-ev--link"><a href="#imports/ship/${encodeURIComponent(e.shipId)}">${inner}</a></li>`;
-        }
-        if (e.url) {
-            return `<li class="${cls} db-cal-ev--link"><a href="${_ehDb(e.url)}" target="_blank" rel="noopener">${inner} ↗</a></li>`;
-        }
-        return `<li class="${cls}">${inner}</li>`;
-    }
-
-    // Events list for the selected day (filtered by active toggles).
-    const selEvents = (_cal.eventsByDate[selDate] || []).filter(visible);
-    const selLabel = new Date(selDate + 'T00:00').toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' });
-    const eventsHtml = selEvents.length
-        ? selEvents.map(e => evRow(e, null)).join('')
-        : '<li class="db-cal-ev db-cal-ev--empty">Nothing scheduled.</li>';
-
-    // Next 10 events from today onwards (filtered), ordered chronologically.
-    const upcoming = Object.keys(_cal.eventsByDate)
-        .filter(d => d >= todayStr)
-        .sort()
-        .flatMap(d => _cal.eventsByDate[d].filter(visible).map(ev => ({ date: d, ...ev })))
-        .slice(0, 10);
-    const upcomingHtml = upcoming.length
-        ? upcoming.map(e => {
-            const d = new Date(e.date + 'T00:00');
-            const dayLbl = e.date === todayStr
-                ? 'Today'
-                : d.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' });
-            return evRow(e, dayLbl);
-        }).join('')
-        : '<li class="db-cal-ev db-cal-ev--empty">No events in range.</li>';
-
-    body.innerHTML = `
-        <div class="db-cal-toggles">${togglesHtml}</div>
-        <div class="db-strip-scroller">${stripCells.join('')}</div>
-        <div class="db-cal-panels">
-            <div class="db-cal-events">
-                <div class="db-cal-events-hd">${selLabel}</div>
-                <ul class="db-cal-list">${eventsHtml}</ul>
-            </div>
-            <div class="db-cal-events">
-                <div class="db-cal-events-hd">Next 10 events</div>
-                <ul class="db-cal-list">${upcomingHtml}</ul>
-            </div>
-        </div>`;
-
-    body.querySelectorAll('.db-strip-cell[data-date]').forEach(c => {
-        c.addEventListener('click', () => {
-            _cal.selectedDate = c.dataset.date;
-            _renderCalendarModule();
-        });
-    });
-    body.querySelectorAll('.db-cal-toggle').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const t = btn.dataset.toggle;
-            if (_cal.toggles.has(t)) _cal.toggles.delete(t);
-            else _cal.toggles.add(t);
-            _renderCalendarModule();
-        });
-    });
-}
-
-function _ehDb(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
 // ── Helpers ──
 function showToast(msg) {
     const toast = document.getElementById('toast');
@@ -762,6 +441,7 @@ async function handleRoute() {
         }
         setActiveView('view-dashboard');
         setActiveNav('nav-dashboard');
+        DashboardView.relayout();
         // Silently prefetch data-heavy tabs so they open instantly
         SalesView?.prefetch?.();
         Warehouse?.prefetchImports?.();

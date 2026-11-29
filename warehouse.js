@@ -3887,45 +3887,5 @@ const Warehouse = (() => {
         }, { signal: acSignal });
     }
 
-    // ── Public: render the same Stock Trajectory chart shown on the
-    // Imports view (with the avg/good/great scenario toggle) into a
-    // given dashboard container. Same data source, same logic, no
-    // duplicated chart code.
-    async function renderDashboardForecast(container) {
-        if (!container) return;
-        container.innerHTML = '<span class="db-mod-loading">Loading…</span>';
-
-        let config = {};
-        let actuals = {};
-        try {
-            const configData = await fetch('/api/import/forecast').then(r => r.ok ? r.json() : {}).catch(() => ({}));
-            config = configData || {};
-            const ordersData = config.actuals ? [] : await fetch('/api/orders').then(r => r.ok ? r.json() : []).catch(() => []);
-            if (config.actuals) actuals = { ...config.actuals };
-            for (const o of (config.actuals ? [] : (ordersData || []))) {
-                const ym = nzYm(o.createdAt);
-                if (!ym || ym < HUB_LIVE_YM) continue;
-                const kg = (o.lines || []).reduce((s, l) => s + lineKg(l), 0);
-                if (kg > 0) actuals[ym] = (actuals[ym] || 0) + kg;
-            }
-        } catch (e) { /* render with whatever we got */ }
-
-        let scenario = 'great';
-        const rebuild = () => {
-            const rows = computeForecast(config, 18, actuals);
-            const scenarioBtns = ['avg', 'good', 'great'].map(s =>
-                `<button class="imp-scenario-btn ${scenario === s ? 'active' : ''}" data-s="${s}">${{ avg: 'Average', good: 'Good +10%', great: 'Great +20%' }[s]}</button>`
-            ).join('');
-            container.innerHTML = `
-                <div class="db-fcst-toolbar"><div class="imp-scenario-wrap">${scenarioBtns}</div></div>
-                <div class="db-fcst-chart-wrap">${buildForecastChart(rows, scenario, config.shipments)}</div>`;
-            initCharts(container);
-            container.querySelectorAll('.imp-scenario-btn').forEach(btn => {
-                btn.addEventListener('click', () => { scenario = btn.dataset.s; rebuild(); });
-            });
-        };
-        rebuild();
-    }
-
-    return { render, renderImports, prefetchImports, renderDashboardForecast };
+    return { render, renderImports, prefetchImports };
 })();
