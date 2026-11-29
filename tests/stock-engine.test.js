@@ -745,11 +745,16 @@ test('the monthly audit runs across counts: each count resets the balance and sh
     // Closes where on hand is, and every month adds up.
     assert.equal(a.closing, onHandFor(items[0], w, '2026-11-28').onHand);
     for (const m of a.months.filter(x => x.opening != null)) assert.equal(Math.round((m.opening + m.in - m.out + m.adjust + m.countVariance) * 100) / 100, m.closing, m.ym);
-    // A correction reversing the adjustment marks it reversed.
+    // Reversed, the adjustment and its correction both drop out of the audit.
     const w2 = { ...w, movements: { 'prime-tie-bundled': [...w.movements['prime-tie-bundled'], { id: 'mov-2', itemId: 'prime-tie-bundled', date: '2026-09-30', qty: 2000, type: 'correction', correctsId: 'mov-1', reason: 'Reverses mov-1' }] } };
     const a2 = auditFor(items[0], w2, { to: '2026-11-28' });
-    assert.equal(a2.months[0].entries.find(e => e.ref === 'mov-1').reversed, true);
+    assert.equal(a2.months[0].entries.some(e => e.ref === 'mov-1' || e.ref === 'mov-2'), false);
+    assert.equal(a2.months[0].entries.length, 4, 'the count and three orders');
     assert.deepEqual([a2.months[0].adjust, a2.months[0].closing, a2.months[1].countVariance], [0, -230, 2230]);
+    assert.equal(a2.closing, onHandFor(items[0], w2, '2026-11-28').onHand);
+    // A correction whose original isn't on file stays in as an ordinary movement.
+    const w3 = { ...w, movements: { 'prime-tie-bundled': [{ id: 'mov-9', itemId: 'prime-tie-bundled', date: '2026-10-15', qty: 50, type: 'correction', correctsId: 'gone', reason: 'x' }] } };
+    assert.equal(auditFor(items[0], w3, { to: '2026-11-28' }).months[1].adjust, 50);
 });
 
 test('the audit adds a landed shipment once — not when the count in force already holds it', () => {

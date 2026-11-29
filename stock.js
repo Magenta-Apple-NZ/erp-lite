@@ -476,11 +476,11 @@ const Stock = (() => {
         draw();
     }
 
-    // Audit for one item: month by month from the stock start date, across
-    // counts — opening, in, out, adjustments, what each count changed, and
-    // closing; each month opens to its entries (counts, shipments,
-    // deliveries, adjustments, orders) with a running balance. A manual
-    // movement can be reversed (a correction; nothing is deleted).
+    // Ledger for one item from the stock start date, across counts: Date ·
+    // Description · In · Out · Balance, a row per month that opens to its
+    // entries (counts, shipments, deliveries, adjustments, orders). Reversing
+    // a manual movement posts a cancelling correction; the pair then drops
+    // out of the ledger (auditFor) and stays on file.
     async function openLedger(itemId) {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
@@ -526,12 +526,10 @@ const Stock = (() => {
                 const posted = e.postedAt ? new Date(e.postedAt).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) : null;
                 sub = [who(e.by) && escHtml(who(e.by)), posted && posted !== e.date ? `entered ${escHtml(fmtDate(posted))}` : ''].filter(Boolean).join(' · ');
             }
-            const voided = e.reversed || (e.kind === 'correction' && e.correctsId);
             const c = change(e);
-            const act = REVERSIBLE.includes(e.kind) && !e.reversed
-                ? `<button type="button" class="stk2-lg-rev" data-rev="${escHtml(e.ref)}" title="Posts a correction that cancels it (nothing is deleted)">Reverse</button>`
-                : e.reversed ? '<span class="stk2-lg-tag">Reversed</span>' : '';
-            return `<tr class="stk2-lg-e${voided ? ' stk2-lg-e--void' : ''}">
+            const act = REVERSIBLE.includes(e.kind)
+                ? `<button type="button" class="stk2-lg-rev" data-rev="${escHtml(e.ref)}" title="Cancels it — it comes off the ledger and the balances">Reverse</button>` : '';
+            return `<tr class="stk2-lg-e">
                 <td class="stk2-lg-date">${escHtml(dayMonth(e.date))}</td>
                 <td>${desc}${sub ? `<div class="stk2-lg-sub">${sub}</div>` : ''}</td>
                 <td class="stk2-lg-n">${c > 0 ? num(c) : ''}</td>
@@ -563,8 +561,7 @@ const Stock = (() => {
                         <td class="stk2-lg-n">${balTd(m.closing)}</td>
                         <td></td>
                     </tr>
-                    ${isOpen && m.entries.length ? `<tr class="stk2-lg-bal stk2-lg-bf"><td class="stk2-lg-date">${escHtml(dayMonth(m.ym + '-01'))}</td><td>Brought forward</td><td></td><td></td><td class="stk2-lg-n">${balTd(m.opening)}</td><td></td></tr>
-                    ${m.entries.map(entryHtml).join('')}` : ''}
+                    ${isOpen ? m.entries.map(entryHtml).join('') : ''}
                     </tbody>`;
                 }).join('')}
                 <tfoot><tr class="stk2-lg-close"><td class="stk2-lg-date">${escHtml(dayMonth(a.to))}</td><td>Closing balance</td><td class="stk2-lg-n">${amt(all.in)}</td><td class="stk2-lg-n">${amt(all.out)}</td><td class="stk2-lg-n">${balTd(a.closing)}</td><td></td></tr></tfoot>
@@ -582,7 +579,7 @@ const Stock = (() => {
             if (revBtn) {
                 const ent = a.months.flatMap(m => m.entries).find(x => x.ref === revBtn.dataset.rev);
                 if (!ent) return;
-                if (!confirm(`Reverse this ${(KIND[ent.kind] || ent.kind).toLowerCase()} of ${ent.qty > 0 ? '+' : '−'}${q(Math.abs(ent.qty))} on ${fmtDate(ent.date)}?\n\nA correction of ${ent.qty > 0 ? '−' : '+'}${q(Math.abs(ent.qty))} is posted on the same date. Nothing is deleted.`)) return;
+                if (!confirm(`Reverse this ${(KIND[ent.kind] || ent.kind).toLowerCase()} of ${ent.qty > 0 ? '+' : '−'}${q(Math.abs(ent.qty))} on ${fmtDate(ent.date)}?\n\nIt comes off the ledger and the balances. A cancelling correction is kept on file.`)) return;
                 revBtn.disabled = true;
                 try {
                     await api('/api/stock/movements', { method: 'POST', body: JSON.stringify({ itemId, type: 'correction', qty: -ent.qty, date: ent.date, correctsId: ent.ref, reason: `Reverses the ${(KIND[ent.kind] || ent.kind).toLowerCase()} of ${fmtDate(ent.date)}` }) });

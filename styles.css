@@ -6701,14 +6701,11 @@ body.body--worker .orders-view-inner { padding-top: 1rem; }
 .stk2-lg-caret { display: inline-block; width: 1rem; color: #94a3b8; font-weight: 400; }
 .stk2-lg-count { margin-left: 0.35rem; color: #94a3b8; font-weight: 400; }
 .stk2-lg-bal td { color: #475569; }
-.stk2-lg-bf td { font-style: italic; }
 .stk2-lg-sub { color: #64748b; font-size: 0.78rem; }
 .stk2-lg-order { color: var(--stk-accent); text-decoration: none; font-weight: 500; }
 .stk2-lg-order:hover { text-decoration: underline; }
 .stk2-lg-neg { color: #b91c1c; }
 .stk2-lg-nil { color: #94a3b8; }
-.stk2-lg-e--void td, .stk2-lg-e--void .stk2-lg-sub, .stk2-lg-e--void .stk2-lg-neg { color: #94a3b8; }
-.stk2-lg-tag { font-size: 0.72rem; color: #94a3b8; }
 .stk2-lg-rev { padding: 0; border: 0; background: none; font: inherit; font-size: 0.78rem; color: #64748b; cursor: pointer; }
 .stk2-lg-rev:hover { color: var(--stk-accent); text-decoration: underline; }
 .stk2-lg-rev:disabled { opacity: 0.5; cursor: default; }

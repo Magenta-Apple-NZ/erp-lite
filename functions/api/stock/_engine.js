@@ -894,12 +894,17 @@ export function auditFor(item, world, { from = null, to }) {
             ev.push({ date: r.date, order: 1, kind: 'shipment', ref: r.shipmentId, label: r.note, qty: r.qty, note: 'Shipment landed' });
         }
     }
-    const reversed = new Set((world.movements?.[item.id] || []).filter(m => m.type === 'correction' && m.correctsId).map(m => m.correctsId));
-    for (const m of world.movements?.[item.id] || []) {
+    // A reversed movement and the correction that reverses it are left out:
+    // together they move nothing (both stay on file in stock:movements).
+    const moves = world.movements?.[item.id] || [];
+    const ids = new Set(moves.map(m => m.id));
+    const reversed = new Set(moves.filter(m => m.type === 'correction' && m.correctsId && ids.has(m.correctsId)).map(m => m.correctsId));
+    for (const m of moves) {
         if (!inRange(m.date, before, to)) continue;
+        if (reversed.has(m.id) || (m.type === 'correction' && reversed.has(m.correctsId))) continue;
         ev.push({ date: m.date, order: 2, kind: m.type, ref: m.id, label: m.type === 'receipt' ? 'Delivery received' : m.type[0].toUpperCase() + m.type.slice(1),
                   qty: Number(m.qty) || 0, note: m.reason || '', by: m.createdBy || null, postedAt: m.createdAt || null,
-                  ...(m.correctsId ? { correctsId: m.correctsId } : {}), ...(reversed.has(m.id) ? { reversed: true } : {}) });
+                  ...(m.correctsId ? { correctsId: m.correctsId } : {}) });
     }
     const ctx = consumptionContext(world.items, world.bom, world.settings);
     for (const r of world.sales || []) {
