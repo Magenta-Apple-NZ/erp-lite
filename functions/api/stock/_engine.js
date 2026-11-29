@@ -788,6 +788,34 @@ export function projectionFor(item, world, { monthlyAvg, today, months = 12 } = 
     return { asOf: today, share: r4(share), scenarios, months: list.map(m => m.ym) };
 }
 
+// ── Day-by-day projection for one product ────────────────────────────────
+// On hand at the end of each day from today for `days` days, on the same
+// seasonal curve and share as projectionFor (one scenario), with pending
+// shipments landing on their ETA day. Feeds the Dashboard's six-week
+// timeline. Null when the product has no baseline.
+export function dailyProjection(item, world, { monthlyAvg, today, days = 42, scenario = 'great' } = {}) {
+    const levels = computeLevels(world, today);
+    if (levels.beforeEpoch) return null;
+    const lv = levels.items.find(i => i.id === item.id);
+    if (!lv || lv.onHand == null) return null;
+    const avg = Array.isArray(monthlyAvg) && monthlyAvg.length === 12 && monthlyAvg.some(v => Number(v) > 0)
+        ? monthlyAvg.map(v => Number(v) || 0) : FORECAST_MONTHLY_AVG_DEFAULT;
+    const mix = salesMix(world.sales, addDays(today, -365), today);
+    const share = Object.entries(SKU_TABLE).filter(([, t]) => t.salesKey === item.salesKey).reduce((sum, [sku]) => sum + (mix.share[sku] || 0), 0);
+    const mult = SCENARIOS[scenario] || 1;
+    const pending = item.id === SHIPMENT_PRODUCT_ID ? pendingShipments(world.shipments) : [];
+    const points = [{ date: today, onHand: lv.onHand, incoming: 0 }];
+    let bal = lv.onHand;
+    for (let i = 1; i <= days; i++) {
+        const date = addDays(today, i);
+        const [y, m] = date.split('-').map(Number);
+        const incoming = r2(pending.filter(p => p.eta === date).reduce((a, p) => a + p.kg, 0));
+        bal = r2(bal - (avg[m - 1] * share * mult) / daysInMonth(y, m) + incoming);
+        points.push({ date, onHand: bal, incoming });
+    }
+    return { scenario, share: r4(share), points };
+}
+
 // ── Per-item ledger (audit trail) ────────────────────────────────────────
 // Every debit and credit behind an item's on hand since its baseline, with
 // a running balance: the count, each order (via Sales History), each

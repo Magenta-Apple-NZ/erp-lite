@@ -761,3 +761,27 @@ test('the audit adds a landed shipment once — not when the count in force alre
     assert.equal(b.months[0].entries.some(e => e.kind === 'shipment'), false);
     assert.equal(b.closing, onHandFor(items[0], world({ counts: [held] }), '2026-10-31').onHand);
 });
+
+// ── Day-by-day projection (Dashboard timeline) ───────────────────────────
+import { dailyProjection } from '../functions/api/stock/_engine.js';
+
+test('the daily projection takes a day of the month\'s seasonal kg off each day and lands a pending shipment on its ETA day', () => {
+    // Bundled share 1.0, flat 1,000 kg/month → 1,000 ÷ 30 a day in November.
+    const sale = { id: 's', date: '2026-10-20', bundlesKg: 100, looseKg: 0, ecoTiesKg: 0, xkg: { b10: 100 } };
+    const w = world({ sales: [sale] });
+    const dp = dailyProjection(items[0], w, { monthlyAvg: Array(12).fill(1000), today: '2026-11-10', days: 14, scenario: 'avg' });
+    assert.equal(dp.points.length, 15);
+    assert.deepEqual(dp.points[0], { date: '2026-11-10', onHand: onHandFor(items[0], w, '2026-11-10').onHand, incoming: 0 });
+    const day = 1000 / 30;
+    assert.equal(dp.points[1].onHand, Math.round((dp.points[0].onHand - day) * 100) / 100);
+    // ship-42 (in transit, 1,500 kg) is due 20 Nov.
+    const landing = dp.points.find(p => p.date === '2026-11-20');
+    assert.equal(landing.incoming, 1500);
+    const before = dp.points.find(p => p.date === '2026-11-19');
+    assert.equal(landing.onHand, Math.round((before.onHand - day + 1500) * 100) / 100);
+    // Great runs 20% hotter; no baseline → null.
+    const great = dailyProjection(items[0], w, { monthlyAvg: Array(12).fill(1000), today: '2026-11-10', days: 1 });
+    assert.equal(great.scenario, 'great');
+    assert.equal(great.points[1].onHand, Math.round((great.points[0].onHand - 1200 / 30) * 100) / 100);
+    assert.equal(dailyProjection(items[0], world({ counts: [] }), { today: '2026-11-10' }), null);
+});
