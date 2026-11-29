@@ -6685,26 +6685,34 @@ body.body--worker .orders-view-inner { padding-top: 1rem; }
 .stk2-ledger { max-width: 820px; max-height: 88vh; display: flex; flex-direction: column; }
 .stk2-ledger-wrap { max-height: 56vh; overflow: auto; }
 .stk2-ledger-sum { display: flex; gap: 1.5rem; align-items: baseline; margin: -0.5rem 0 0.75rem; font-size: 0.85rem; color: var(--stk-ink-2); }
-/* Stock audit: months that open to their entries. */
 .stk2-ledger-sum { flex-wrap: wrap; row-gap: 0.4rem; }
-.stk2-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stk2-aud-m { cursor: pointer; }
-.stk2-aud-m:hover td, .stk2-aud-m--open td { background: #f8fafc; }
-.stk2-aud-caret { display: inline-block; width: 0.8rem; color: #64748b; }
-.stk2-aud-sub > td { padding: 0 0 0.6rem 1.4rem; background: #f8fafc; }
-.stk2-aud-entries { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-.stk2-aud-entries th { text-align: left; font-weight: 600; color: #64748b; font-size: 0.7rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid #e2e8f0; }
-.stk2-aud-entries th.stk2-num { text-align: right; }
-.stk2-aud-entries td { padding: 0.35rem 0.5rem; border-bottom: 1px solid #eef2f7; vertical-align: top; }
-.stk2-aud-date { white-space: nowrap; color: #475569; }
-.stk2-aud-detail { margin: 0; }
-.stk2-aud-e--count td { background: #eff6ff; }
-.stk2-aud-e--adjustment td, .stk2-aud-e--wastage td, .stk2-aud-e--correction td { background: #fffbeb; }
-.stk2-aud-e--reversed td { color: #94a3b8; text-decoration: line-through; }
-.stk2-aud-e--reversed .stk2-aud-tag, .stk2-aud-e--reversed .stk2-aud-act { text-decoration: none; }
-.stk2-aud-tag { display: inline-block; padding: 0 0.4rem; border-radius: 999px; background: #e2e8f0; color: #475569; font-size: 0.68rem; font-weight: 600; }
-.stk2-aud-late { color: #b45309; font-weight: 600; }
-.stk2-aud-act { text-align: right; white-space: nowrap; }
+/* Stock ledger: Date · Description · In · Out · Balance, a row per month
+   that opens to its entries; figures carry no unit (the title names it). */
+.stk2-lg-wrap { max-height: 62vh; overflow: auto; margin-top: 0.25rem; }
+.stk2-lg { width: 100%; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; color: #0f172a; }
+.stk2-lg th { position: sticky; top: 0; z-index: 1; background: #fff; padding: 0.5rem 0.6rem; border-bottom: 1px solid #cbd5e1; text-align: left; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; }
+.stk2-lg td { padding: 0.45rem 0.6rem; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+.stk2-lg .stk2-lg-n { width: 6.5rem; text-align: right; white-space: nowrap; }
+.stk2-lg .stk2-lg-date { width: 4.5rem; white-space: nowrap; color: #475569; }
+.stk2-lg .stk2-lg-act { width: 4.5rem; text-align: right; white-space: nowrap; }
+.stk2-lg-m td { background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-weight: 600; cursor: pointer; }
+.stk2-lg-m:hover td { background: #f1f5f9; }
+.stk2-lg-m:focus-visible td { outline: 2px solid #93c5fd; outline-offset: -2px; }
+.stk2-lg-caret { display: inline-block; width: 1rem; color: #94a3b8; font-weight: 400; }
+.stk2-lg-count { margin-left: 0.35rem; color: #94a3b8; font-weight: 400; }
+.stk2-lg-bal td { color: #475569; }
+.stk2-lg-bf td { font-style: italic; }
+.stk2-lg-sub { color: #64748b; font-size: 0.78rem; }
+.stk2-lg-order { color: var(--stk-accent); text-decoration: none; font-weight: 500; }
+.stk2-lg-order:hover { text-decoration: underline; }
+.stk2-lg-neg { color: #b91c1c; }
+.stk2-lg-nil { color: #94a3b8; }
+.stk2-lg-e--void td, .stk2-lg-e--void .stk2-lg-sub, .stk2-lg-e--void .stk2-lg-neg { color: #94a3b8; }
+.stk2-lg-tag { font-size: 0.72rem; color: #94a3b8; }
+.stk2-lg-rev { padding: 0; border: 0; background: none; font: inherit; font-size: 0.78rem; color: #64748b; cursor: pointer; }
+.stk2-lg-rev:hover { color: var(--stk-accent); text-decoration: underline; }
+.stk2-lg-rev:disabled { opacity: 0.5; cursor: default; }
+.stk2-lg tfoot td { position: sticky; bottom: 0; background: #fff; border-top: 1px solid #0f172a; border-bottom: 3px double #0f172a; font-weight: 700; }
 .stk2-move-warn { margin-top: 0.4rem; padding: 0.4rem 0.6rem; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; border-radius: 6px; font-size: 0.78rem; }
 .stk2-ledger-link { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--stk-muted); }
 .stk2-ledger-link:hover { color: var(--stk-accent); border-bottom-color: var(--stk-accent); }

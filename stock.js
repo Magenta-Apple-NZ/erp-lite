@@ -484,7 +484,7 @@ const Stock = (() => {
     async function openLedger(itemId) {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
-        overlay.innerHTML = `<div class="modal-box modal-box--wide stk2-modal stk2-ledger" role="dialog" aria-modal="true"><h3 class="modal-title">Loading the audit…</h3></div>`;
+        overlay.innerHTML = `<div class="modal-box modal-box--wide stk2-modal stk2-ledger" role="dialog" aria-modal="true"><h3 class="modal-title">Loading the ledger…</h3></div>`;
         document.body.appendChild(overlay);
         const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
         const onKey = e => { if (e.key === 'Escape') close(); };
@@ -495,83 +495,89 @@ const Stock = (() => {
         let a;
         const load = async () => {
             try { a = await api('/api/stock/items/' + encodeURIComponent(itemId) + '/audit'); }
-            catch (e) { box.innerHTML = `<h3 class="modal-title">Audit</h3><p class="cat-sub">${escHtml(e.message)}</p><div class="modal-actions"><button class="btn-secondary" id="stk2-ledger-close">Close</button></div>`; box.querySelector('#stk2-ledger-close').addEventListener('click', close); return; }
+            catch (e) { box.innerHTML = `<h3 class="modal-title">Ledger</h3><p class="cat-sub">${escHtml(e.message)}</p><div class="modal-actions"><button class="btn-secondary" id="stk2-ledger-close">Close</button></div>`; box.querySelector('#stk2-ledger-close').addEventListener('click', close); return; }
             // Opens on the latest month that has anything in it.
             if (!open.size) { const m = a.months.slice().reverse().find(x => x.entries.length); if (m) open.add(m.ym); }
             draw();
         };
         const q = n => n == null ? '—' : fmtQty(n, a.unit, null, a.unitLabel);
-        const signed = n => !n ? '<span class="cat-sub">–</span>' : `<span class="${n > 0 ? 'stk2-var--pos' : 'stk2-var--neg'}">${n > 0 ? '+' : '−'}${q(Math.abs(n))}</span>`;
-        const bal = n => n == null ? '<span class="cat-sub">—</span>' : `<span class="${n < 0 ? 'stk2-var--neg' : ''}">${n < 0 ? '−' + q(-n) : q(n)}</span>`;
+        // Ledger figures carry no unit — the title names it once.
+        const num = n => fmtNum(Math.abs(n), 2);
+        const balTd = n => n == null ? '<span class="stk2-lg-nil">—</span>' : n < 0 ? `<span class="stk2-lg-neg">−${num(n)}</span>` : num(n);
+        const amt = n => n ? num(n) : '';
+        const unitName = () => a.unit === 'kg' ? 'kg' : a.unitLabel ? (/s$/.test(a.unitLabel) ? a.unitLabel : a.unitLabel + (/(x|ch|sh)$/.test(a.unitLabel) ? 'es' : 's')) : 'units';
         const monthName = ym => new Date(ym + '-01T00:00:00Z').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+        const dayMonth = ymd => new Date(ymd + 'T00:00:00Z').toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'UTC' });
         const who = by => by ? String(by).split('@')[0] : '';
         const KIND = { count: 'Count', shipment: 'Shipment landed', receipt: 'Delivery', sale: 'Order', wastage: 'Wastage', adjustment: 'Adjustment', correction: 'Correction' };
         const REVERSIBLE = ['adjustment', 'wastage', 'receipt'];
+        // What an entry moved the balance by; a first count sets it instead.
+        const change = e => e.kind === 'count' ? e.variance : e.qty;
+        const totals = es => es.reduce((t, e) => { const c = change(e); if (c > 0) t.in += c; else if (c < 0) t.out -= c; return t; }, { in: 0, out: 0 });
         const entryHtml = e => {
-            let what, detail = '';
+            let desc, sub = '';
             if (e.kind === 'count') {
-                what = `<strong>Count</strong> · ${escHtml(e.label)}`;
-                detail = e.books == null ? `Counted ${q(e.counted)}`
-                    : `Counted ${q(e.counted)} · the books said ${bal(e.books)} · ${e.variance ? signed(e.variance) : 'no difference'}`;
+                desc = `Stock count · ${escHtml(e.label)}`;
+                sub = e.books == null ? `Counted ${num(e.counted)} · first count` : `Counted ${num(e.counted)} · books ${e.books < 0 ? '−' : ''}${num(e.books)}`;
             } else if (e.kind === 'sale') {
-                what = `<a href="#orders/${encodeURIComponent(e.ref)}" class="stk2-aud-order">${escHtml(e.label)}</a>`;
-                detail = escHtml(e.note || '');
+                desc = `<a href="#orders/${encodeURIComponent(e.ref)}" class="stk2-lg-order">${escHtml(e.label)}</a> <span class="stk2-lg-sub">${escHtml(e.note || '')}</span>`;
             } else {
-                what = `<strong>${escHtml(KIND[e.kind] || e.kind)}</strong>${e.kind === 'shipment' ? ' · ' + escHtml(e.label) : ''}`;
+                desc = `${escHtml(KIND[e.kind] || e.kind)}${e.kind === 'shipment' ? ' · ' + escHtml(e.label) : e.note ? ' · ' + escHtml(e.note) : ''}`;
                 const posted = e.postedAt ? new Date(e.postedAt).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) : null;
-                detail = [escHtml(e.note || ''), who(e.by) && escHtml(who(e.by)), posted && posted !== e.date ? `<span class="stk2-aud-late" title="Entered on ${escHtml(fmtDate(posted))}, dated ${escHtml(fmtDate(e.date))}">entered ${escHtml(fmtDate(posted))}</span>` : '',
-                    e.reversed ? '<span class="stk2-aud-tag">reversed</span>' : ''].filter(Boolean).join(' · ');
+                sub = [who(e.by) && escHtml(who(e.by)), posted && posted !== e.date ? `entered ${escHtml(fmtDate(posted))}` : ''].filter(Boolean).join(' · ');
             }
-            const rev = REVERSIBLE.includes(e.kind) && !e.reversed
-                ? `<button type="button" class="btn-link stk2-aud-rev" data-rev="${escHtml(e.ref)}" title="Posts a correction that cancels it (nothing is deleted)">Reverse</button>` : '';
-            return `<tr class="stk2-aud-e stk2-aud-e--${escHtml(e.kind)}${e.reversed ? ' stk2-aud-e--reversed' : ''}">
-                <td class="stk2-aud-date">${escHtml(fmtDate(e.date))}</td>
-                <td>${what}${detail ? `<div class="cat-sub stk2-aud-detail">${detail}</div>` : ''}</td>
-                <td class="stk2-num">${e.kind !== 'count' ? signed(e.qty) : e.variance == null ? '<span class="cat-sub" title="The first count: nothing to compare it with">first count</span>' : signed(e.variance)}</td>
-                <td class="stk2-num">${bal(e.balance)}</td>
-                <td class="stk2-aud-act">${rev}</td>
+            const voided = e.reversed || (e.kind === 'correction' && e.correctsId);
+            const c = change(e);
+            const act = REVERSIBLE.includes(e.kind) && !e.reversed
+                ? `<button type="button" class="stk2-lg-rev" data-rev="${escHtml(e.ref)}" title="Posts a correction that cancels it (nothing is deleted)">Reverse</button>`
+                : e.reversed ? '<span class="stk2-lg-tag">Reversed</span>' : '';
+            return `<tr class="stk2-lg-e${voided ? ' stk2-lg-e--void' : ''}">
+                <td class="stk2-lg-date">${escHtml(dayMonth(e.date))}</td>
+                <td>${desc}${sub ? `<div class="stk2-lg-sub">${sub}</div>` : ''}</td>
+                <td class="stk2-lg-n">${c > 0 ? num(c) : ''}</td>
+                <td class="stk2-lg-n">${c < 0 ? num(c) : ''}</td>
+                <td class="stk2-lg-n">${balTd(e.balance)}</td>
+                <td class="stk2-lg-act">${act}</td>
             </tr>`;
         };
+        let drawn = false;
         const draw = () => {
-            const ms = a.months.slice().reverse();
-            const sum = k => a.months.reduce((t, m) => t + (m[k] || 0), 0);
+            const prevWrap = box.querySelector('.stk2-lg-wrap');
+            const keepTop = prevWrap ? prevWrap.scrollTop : null;
+            const all = totals(a.months.flatMap(m => m.entries));
             box.innerHTML = `
-            <h3 class="modal-title">${escHtml(a.name)} <span class="modal-hint">audit · ${escHtml(fmtDate(a.from))} to ${escHtml(fmtDate(a.to))}</span></h3>
-            <div class="stk2-ledger-sum">
-                <span>Opening <strong>${bal(a.opening)}</strong></span>
-                <span>In <strong>${signed(sum('in'))}</strong></span>
-                <span>Out <strong>${signed(-sum('out'))}</strong></span>
-                <span>Adjustments <strong>${signed(sum('adjust'))}</strong></span>
-                <span title="What the counts changed the balance by">Counts <strong>${signed(sum('countVariance'))}</strong></span>
-                <span>Closing <strong>${bal(a.closing)}</strong></span>
-            </div>
-            <div class="stk-table-wrap stk2-ledger-wrap"><table class="stk-table stk2-table stk2-aud">
-                <thead><tr><th>Month</th><th class="stk2-num">Opening</th><th class="stk2-num">In</th><th class="stk2-num">Out</th><th class="stk2-num">Adjustments</th><th class="stk2-num" title="A count is the stock at 12:00am on its date: the balance resets to it. This is what it changed the books by.">Counts</th><th class="stk2-num">Closing</th></tr></thead>
-                ${ms.map(m => {
+            <h3 class="modal-title">${escHtml(a.name)} <span class="modal-hint">${escHtml(fmtDate(a.from))} – ${escHtml(fmtDate(a.to))} · ${escHtml(unitName())}</span></h3>
+            <div class="stk2-lg-wrap"><table class="stk2-lg">
+                <thead><tr><th class="stk2-lg-date">Date</th><th>Description</th><th class="stk2-lg-n">In</th><th class="stk2-lg-n">Out</th><th class="stk2-lg-n">Balance</th><th class="stk2-lg-act"></th></tr></thead>
+                <tbody><tr class="stk2-lg-bal"><td class="stk2-lg-date">${escHtml(dayMonth(a.from))}</td><td>Opening balance</td><td></td><td></td><td class="stk2-lg-n">${balTd(a.opening)}</td><td></td></tr></tbody>
+                ${a.months.map(m => {
                     const isOpen = open.has(m.ym);
+                    const t = totals(m.entries);
                     const orders = m.entries.filter(e => e.kind === 'sale').length, other = m.entries.length - orders;
-                    const what = [orders && `${orders} order${orders === 1 ? '' : 's'}`, other && `${other} ${orders ? 'other' : other === 1 ? 'entry' : 'entries'}`].filter(Boolean).join(' · ') || 'nothing';
+                    const what = [orders && `${orders} order${orders === 1 ? '' : 's'}`, other && `${other} ${orders ? 'other' : other === 1 ? 'entry' : 'entries'}`].filter(Boolean).join(', ') || 'no entries';
                     return `<tbody>
-                    <tr class="stk2-aud-m${isOpen ? ' stk2-aud-m--open' : ''}" data-ym="${escHtml(m.ym)}" tabindex="0" aria-expanded="${isOpen}">
-                        <td><span class="stk2-aud-caret">${isOpen ? '▾' : '▸'}</span> <strong>${escHtml(monthName(m.ym))}</strong><span class="cat-sub"> · ${what}</span></td>
-                        <td class="stk2-num">${bal(m.opening)}</td>
-                        <td class="stk2-num">${signed(m.in)}</td>
-                        <td class="stk2-num">${signed(-m.out)}</td>
-                        <td class="stk2-num">${signed(m.adjust)}</td>
-                        <td class="stk2-num">${m.unknownVariance && !m.countVariance ? '<span class="cat-sub" title="The first count: nothing to compare it with">first count</span>' : signed(m.countVariance)}</td>
-                        <td class="stk2-num"><strong>${bal(m.closing)}</strong></td>
+                    <tr class="stk2-lg-m${isOpen ? ' stk2-lg-m--open' : ''}" data-ym="${escHtml(m.ym)}" tabindex="0" aria-expanded="${isOpen}">
+                        <td colspan="2"><span class="stk2-lg-caret">${isOpen ? '▾' : '▸'}</span>${escHtml(monthName(m.ym))} <span class="stk2-lg-count">${what}</span></td>
+                        <td class="stk2-lg-n">${amt(t.in)}</td>
+                        <td class="stk2-lg-n">${amt(t.out)}</td>
+                        <td class="stk2-lg-n">${balTd(m.closing)}</td>
+                        <td></td>
                     </tr>
-                    ${isOpen && m.entries.length ? `<tr class="stk2-aud-sub"><td colspan="7"><table class="stk2-aud-entries">
-                        <thead><tr><th>Date</th><th>What</th><th class="stk2-num">Change</th><th class="stk2-num">Balance</th><th></th></tr></thead>
-                        <tbody>${m.entries.map(entryHtml).join('')}</tbody></table></td></tr>` : ''}
+                    ${isOpen && m.entries.length ? `<tr class="stk2-lg-bal stk2-lg-bf"><td class="stk2-lg-date">${escHtml(dayMonth(m.ym + '-01'))}</td><td>Brought forward</td><td></td><td></td><td class="stk2-lg-n">${balTd(m.opening)}</td><td></td></tr>
+                    ${m.entries.map(entryHtml).join('')}` : ''}
                     </tbody>`;
                 }).join('')}
+                <tfoot><tr class="stk2-lg-close"><td class="stk2-lg-date">${escHtml(dayMonth(a.to))}</td><td>Closing balance</td><td class="stk2-lg-n">${amt(all.in)}</td><td class="stk2-lg-n">${amt(all.out)}</td><td class="stk2-lg-n">${balTd(a.closing)}</td><td></td></tr></tfoot>
             </table></div>
             <div class="modal-actions"><button class="btn-secondary" id="stk2-ledger-close">Close</button></div>`;
             box.querySelector('#stk2-ledger-close').addEventListener('click', close);
+            // Opens scrolled to the latest month; later redraws keep their place.
+            const wrap = box.querySelector('.stk2-lg-wrap');
+            wrap.scrollTop = drawn && keepTop != null ? keepTop : wrap.scrollHeight;
+            drawn = true;
         };
         box.addEventListener('click', async e => {
-            if (e.target.closest('.stk2-aud-order')) { close(); return; }
+            if (e.target.closest('.stk2-lg-order')) { close(); return; }
             const revBtn = e.target.closest('[data-rev]');
             if (revBtn) {
                 const ent = a.months.flatMap(m => m.entries).find(x => x.ref === revBtn.dataset.rev);
@@ -585,11 +591,11 @@ const Stock = (() => {
                 } catch (err) { showToast('Could not reverse: ' + err.message); revBtn.disabled = false; }
                 return;
             }
-            const row = e.target.closest('.stk2-aud-m');
+            const row = e.target.closest('.stk2-lg-m');
             if (row) { open.has(row.dataset.ym) ? open.delete(row.dataset.ym) : open.add(row.dataset.ym); draw(); }
         });
         box.addEventListener('keydown', e => {
-            const row = e.target.closest && e.target.closest('.stk2-aud-m');
+            const row = e.target.closest && e.target.closest('.stk2-lg-m');
             if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); }
         });
         await load();
