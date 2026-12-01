@@ -11,7 +11,7 @@ import { syncSalesHistory, removeRow } from '../sales-history/_writer.js';
 import { userFromRequest } from '../_users.js';
 import { appendEvent, diffOrder } from './_events.js';
 
-const VALID_STATUSES = ['new', 'reviewed', 'sent_to_xero', 'dispatched'];
+const VALID_STATUSES = ['new', 'reviewed', 'sent_to_xero', 'dispatched', 'backorder'];
 
 export async function onRequestGet({ env, params }) {
     try {

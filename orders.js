@@ -51,6 +51,7 @@ const Orders = (() => {
         reviewed:     'Reviewed',
         sent_to_xero: 'Sent to Xero',
         dispatched:   'Complete',
+        backorder:    'Backorder',
         paid:         'Paid',
     };
     // The three non-linear stages offered in the status dropdown. Legacy
@@ -59,6 +60,7 @@ const Orders = (() => {
         { value: 'new',          label: 'New' },
         { value: 'sent_to_xero', label: 'Sent to Xero' },
         { value: 'dispatched',   label: 'Complete' },
+        { value: 'backorder',    label: 'Backorder' },
     ];
     function statusStageOptions(order) {
         const cur = order.status === 'reviewed' ? 'new' : order.status;
@@ -71,6 +73,7 @@ const Orders = (() => {
         reviewed:     '#f59e0b',
         sent_to_xero: '#8b5cf6',
         dispatched:   '#10b981',
+        backorder:    '#ea580c',
         paid:         '#047857',
     };
 
@@ -269,6 +272,7 @@ const Orders = (() => {
                 <option value="reviewed">Reviewed</option>
                 <option value="sent_to_xero">${statusLabelForRole('sent_to_xero')}</option>
                 <option value="dispatched">Dispatched</option>
+                <option value="backorder">Backorder</option>
                 <option value="paid">Paid</option>
             </select>
             <button class="btn-secondary btn-sm" id="filter-clear">Clear</button>

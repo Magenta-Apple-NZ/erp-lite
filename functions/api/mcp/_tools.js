@@ -16,7 +16,7 @@ import { onRequestGet as xeroAlertsGet } from '../xero/alerts.js';
 import { buildView as exportDocsView, loadShipments as loadRawShipments, loadAllRecords as loadExportDocRecords } from '../import/export-docs/_store.js';
 import { shipNumber } from '../stock/_engine.js';
 
-const STATUS_LABELS = { new: 'New', reviewed: 'Reviewed', sent_to_xero: 'Sent to Xero', dispatched: 'Complete' };
+const STATUS_LABELS = { new: 'New', reviewed: 'Reviewed', sent_to_xero: 'Sent to Xero', dispatched: 'Complete', backorder: 'Backorder' };
 
 export function readOnlyEnv(env) {
     const deny = name => async () => { throw new Error(`Read-only: ${name} writes are disabled over MCP`); };
@@ -86,7 +86,7 @@ export const TOOLS = [
             type: 'object',
             properties: {
                 query:      { type: 'string', description: 'Free text, e.g. "Ashburton", "INV-1234", "PT-B-10"' },
-                status:     { type: 'string', enum: ['new', 'reviewed', 'sent_to_xero', 'dispatched'], description: 'dispatched = Complete' },
+                status:     { type: 'string', enum: ['new', 'reviewed', 'sent_to_xero', 'dispatched', 'backorder'], description: 'dispatched = Complete' },
                 paid:       { type: 'boolean', description: 'true = paid in Xero, false = not yet paid' },
                 from:       { type: 'string', description: 'YYYY-MM-DD inclusive' },
                 to:         { type: 'string', description: 'YYYY-MM-DD inclusive' },
