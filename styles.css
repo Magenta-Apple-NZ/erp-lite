@@ -7144,6 +7144,10 @@ textarea.sd-input { resize: vertical; }
 /* Tiles: label, value, delta, sparkline */
 .dbx-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .dbx-tile { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 14px 10px; display: flex; flex-direction: column; gap: 4px; min-height: 124px; box-sizing: border-box; min-width: 0; }
+.dbx .dbx-tile, .dbx .dbx-tile:hover { color: #0f172a; }
+.dbx a.dbx-tile[href] { cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+.dbx a.dbx-tile[href]:hover { border-color: #93c5fd; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+.dbx-td--2 { white-space: normal; }
 .dbx-tl { font-size: 13px; color: #475569; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dbx-tv { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; min-height: 30px; }
 .dbx-tv small { font-size: 15px; font-weight: 600; color: #475569; margin-left: 3px; letter-spacing: 0; }
@@ -7257,7 +7261,6 @@ textarea.sd-input { resize: vertical; }
     .dbx-hd .dbx-add { margin-left: auto; }
     .dbx-card { padding: 14px; }
     .dbx-ar { align-items: flex-start; }
-    .dbx-nar { display: none; }
     .dbx-ch { flex-wrap: wrap; }
     .dbx-ch .dbx-seg { order: 3; }
     .dbx-tl-name { font-size: 12px; }

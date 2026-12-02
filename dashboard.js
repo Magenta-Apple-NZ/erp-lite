@@ -106,7 +106,7 @@ const DashboardView = (() => {
     // ── Page skeleton ────────────────────────────────────────────────────
     const TILES = ['pt', 'ship', 'month', 'fy', 'np', 'ar'];
     const TILE_LABEL = { pt: 'Prime Tie on hand', ship: 'Next shipment', month: 'Sold this month', fy: 'Sold FY to date', np: 'Net profit FY to date', ar: 'Owed to us' };
-    const skTile = k => `<div class="dbx-tile" id="dbx-t-${k}"><span class="dbx-tl">${TILE_LABEL[k]}</span><span class="dbx-tv"><span class="dbx-sk" style="width:62%"></span></span><span class="dbx-td"><span class="dbx-sk" style="width:80%"></span></span><div class="dbx-spark"></div></div>`;
+    const skTile = k => `<a class="dbx-tile" id="dbx-t-${k}"><span class="dbx-tl">${TILE_LABEL[k]}</span><span class="dbx-tv"><span class="dbx-sk" style="width:62%"></span></span><span class="dbx-td"><span class="dbx-sk" style="width:80%"></span></span><div class="dbx-spark"></div></a>`;
     const skRows = n => Array.from({ length: n }, () => '<div class="dbx-ar"><span class="dbx-sk" style="width:70%"></span></div>').join('');
 
     const state = { root: null, today: null, d: null, pnl: null, pnlStatus: null, ar: null, arStatus: null, orders: null, events: null, mode: 'fy', widths: {} };
@@ -172,9 +172,14 @@ const DashboardView = (() => {
     }
 
     // ── Tiles ────────────────────────────────────────────────────────────
-    function setTile(k, { value, unit = '', vcls = '', d = '', dcls = '', spark = '', tip = '' }) {
+    // Each tile opens where its figure comes from.
+    function setTile(k, { value, unit = '', vcls = '', d = '', dcls = '', spark = '', tip = '', href = '' }) {
         const el = state.root && state.root.querySelector(`#dbx-t-${k}`);
         if (!el) return;
+        if (href) {
+            el.setAttribute('href', href);
+            if (/^https?:/.test(href)) { el.target = '_blank'; el.rel = 'noopener'; } else { el.removeAttribute('target'); el.removeAttribute('rel'); }
+        } else el.removeAttribute('href');
         el.innerHTML = `<span class="dbx-tl">${TILE_LABEL[k]}</span>
             <span class="dbx-tv ${vcls}">${value}${unit ? `<small>${unit}</small>` : ''}</span>
             <span class="dbx-td ${dcls}">${d}</span>${spark || '<div class="dbx-spark"></div>'}`;
@@ -194,19 +199,22 @@ const DashboardView = (() => {
             const out = pt.onHand <= 0;
             const runOut = !out && (pt.projection || []).find(p => p.date > d.today && p.onHand <= 0);
             setTile('pt', {
-                value: num(pt.onHand), unit: 'kg', vcls: out ? 'down' : '',
+                value: num(pt.onHand), unit: 'kg', vcls: out ? 'down' : '', href: '#warehouse',
                 d: out ? 'Out of stock' : runOut ? `Runs out about ${dm(runOut.date)}` : `In stock past ${dm(addDays(d.today, DAYS - 1))}`,
                 dcls: out ? 'down' : runOut ? 'warn' : 'mute',
                 spark: sparkLines(pt.history.map(h => h.onHand), null, out ? C.red : C.cy),
             });
         }
         const next = d.next ? (d.shipments || []).find(s => s.id === d.next.id) : null;
-        if (!next) setTile('ship', { value: '—', d: 'None booked', dcls: 'mute' });
+        if (!next) setTile('ship', { value: '—', d: 'None booked', dcls: 'mute', href: '#imports' });
         else {
-            const n = daysBetween(d.today, next.eta);
+            // The next stage still to happen, and when: "#42 · Arriving Tauranga / 29 Dec".
+            const step = next.milestones.find(m => !m.done);
+            const late = step && step.date && step.date < d.today;
             setTile('ship', {
-                value: num(next.kg), unit: 'kg',
-                d: `#${esc(next.number)} · ${dm(next.eta)}<span class="dbx-nar"> · ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}</span>`, dcls: 'mute',
+                value: num(next.kg), unit: 'kg', href: `#imports/ship/${encodeURIComponent(next.id)}`,
+                d: step ? `#${esc(next.number)} · ${esc(stepWords(step.label))}<br><span class="${late ? 'warn' : ''}">${step.date ? (late ? `was due ${dm(step.date)}` : dm(step.date)) : 'no date yet'}</span>`
+                    : `#${esc(next.number)} · ${dm(next.eta)}`, dcls: 'mute dbx-td--2',
                 spark: next.milestones.length ? sparkSteps(next.milestones) : '',
                 tip: `<b>Shipment #${esc(next.number)}</b>${next.milestones.map(m => tipRow(m.done ? C.green : '#cbd5e1', m.label, m.date ? dm(m.date) + (m.done ? ' ✓' : '') : '—')).join('')}`,
             });
@@ -233,12 +241,12 @@ const DashboardView = (() => {
         const salesTip = p => `<b>Kg sold</b>${tipRow(C.cy, range(p.from, p.to), num(p.kg) + ' kg')}${tipRow(C.ly, range(p.ly.from, p.ly.to), num(p.ly.kg) + ' kg', true)}`;
         const dm1 = delta(month.kg, month.ly.kg), dfy = delta(fy.kg, fy.ly.kg);
         setTile('month', {
-            value: num(month.kg), unit: 'kg', d: dm1.html, dcls: dm1.cls,
+            value: num(month.kg), unit: 'kg', d: dm1.html, dcls: dm1.cls, href: '#sales',
             spark: sparkLines(monthSeries(monthly, d.today, 0), monthSeries(monthly, d.today, 1)), tip: salesTip(month),
         });
         const s = salesSeries(monthly, d.today, 'fy');
         setTile('fy', {
-            value: num(fy.kg), unit: 'kg', d: dfy.html, dcls: dfy.cls,
+            value: num(fy.kg), unit: 'kg', d: dfy.html, dcls: dfy.cls, href: '#sales',
             spark: sparkLines(s.cur, s.prev), tip: salesTip(fy),
         });
     }
@@ -248,13 +256,13 @@ const DashboardView = (() => {
     function paintNetProfitTile() {
         const p = state.pnl;
         if (state.pnlStatus !== 200 || !p || !p.fy) {
-            setTile('np', { value: '—', d: p && p.needsReauth ? 'Reconnect Xero' : xeroDown(state.pnlStatus), dcls: 'mute' });
+            setTile('np', { value: '—', d: p && p.needsReauth ? 'Reconnect Xero' : xeroDown(state.pnlStatus), dcls: 'mute', href: XERO_PNL });
             return;
         }
         const prior = p.priorFy || {};
         const dd = delta(p.fy.netProfit, prior.netProfit);
         setTile('np', {
-            value: money(p.fy.netProfit), vcls: p.fy.netProfit < 0 ? 'down' : '', d: dd.html, dcls: dd.cls,
+            value: money(p.fy.netProfit), vcls: p.fy.netProfit < 0 ? 'down' : '', d: dd.html, dcls: dd.cls, href: XERO_PNL,
             spark: sparkBars((p.monthly && p.monthly.netProfit) || []),
             tip: `<b>Net profit</b>${tipRow(C.cy, `${p.fy.label} · ${range(p.fy.from, p.fy.to)}`, money(p.fy.netProfit))}${prior.from ? tipRow(C.ly, `${prior.label} · ${range(prior.from, prior.to)}`, money(prior.netProfit), true) : ''}`,
         });
@@ -263,11 +271,11 @@ const DashboardView = (() => {
     function paintOwedTile() {
         const a = state.ar;
         if (state.arStatus !== 200 || !a || a.unpaidCount == null) {
-            setTile('ar', { value: '—', d: xeroDown(state.arStatus), dcls: 'mute' });
+            setTile('ar', { value: '—', d: xeroDown(state.arStatus), dcls: 'mute', href: XERO_AR });
             return;
         }
         setTile('ar', {
-            value: money(a.unpaidTotal),
+            value: money(a.unpaidTotal), href: XERO_AR,
             d: a.overdueCount ? `${a.overdueCount} overdue · ${money(a.overdueTotal)}` : a.unpaidCount ? 'None overdue' : 'Nothing owed',
             dcls: a.overdueCount ? 'down' : 'mute',
             spark: sparkShare(a.overdueTotal, a.unpaidTotal),
@@ -291,6 +299,18 @@ const DashboardView = (() => {
         if (/left bangladesh/i.test(l)) return 'leaves Bangladesh';
         if (/arrived in (tauranga|new zealand)/i.test(l)) return 'arrives';
         if (/presented/i.test(l)) return 'LC presented';
+        return l;
+    }
+
+    // A shipment's next stage as it's coming up: "Arriving Tauranga".
+    function stepWords(label) {
+        const l = String(label || '');
+        if (/^start lc$/i.test(l)) return 'Starting LC';
+        if (/left italy|shipped/i.test(l)) return 'Leaving Italy';
+        if (/(landed|arrived) in bangladesh/i.test(l)) return 'Landing in Bangladesh';
+        if (/left bangladesh/i.test(l)) return 'Leaving Bangladesh';
+        if (/arrived in tauranga/i.test(l)) return 'Arriving Tauranga';
+        if (/arrived in new zealand/i.test(l)) return 'Arriving in New Zealand';
         return l;
     }
 
