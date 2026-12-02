@@ -135,6 +135,8 @@ const ShipDocs = (() => {
     const tipAttr = t => (t ? ` data-tip="${esc(t)}"` : '');
     const info = t => (t ? `<span class="sd-info" tabindex="0"${tipAttr(t)} aria-label="${esc(t)}">i</span>` : '');
     const failing = list => (list || []).filter(c => c.ok === false && !c.dismissed);
+    // ✗ for checks that block a document and for LC errors that must be amended.
+    const hard = c => c.level === 'block' || c.level === 'error';
     const blocking = c => c.level === 'block' && c.ok === false && !c.dismissed;
     const REVIEW_CHECKS = c => !['rate-confirmed', 'number-confirmed'].includes(c.id);
     const eiConfirmed = ei => !!(ei && ei.numberConfirmed && ei.rateConfirmed);
@@ -147,10 +149,10 @@ const ShipDocs = (() => {
     function checksChip(list, key) {
         if (!(list || []).length) return '';
         const f = failing(list);
-        const blocks = f.filter(c => c.level === 'block').length, warns = f.length - blocks;
+        const blocks = f.filter(hard).length, warns = f.length - blocks;
         const ok = list.filter(c => c.ok === true).length, dismissed = list.filter(c => c.dismissed).length;
         const parts = [blocks && `<span class="sd-cc-fail">✗ ${blocks}</span>`, warns && `<span class="sd-cc-warn">! ${warns}</span>`, ok && `<span class="sd-cc-ok">✓ ${ok}</span>`].filter(Boolean).join('');
-        const tip = (f.length ? f.map(c => (c.level === 'block' ? '✗ ' : '! ') + c.title).join(' · ') : `All ${ok} checks passed`)
+        const tip = (f.length ? f.map(c => (hard(c) ? '✗ ' : '! ') + c.title).join(' · ') : `All ${ok} checks passed`)
             + (dismissed ? ` · ${dismissed} dismissed` : '') + ' — click for details';
         const rest = [...list.filter(c => c.ok !== false), ...list.filter(c => c.ok === false && c.dismissed)];
         const btn = `<button type="button" class="sd-cc" data-act="cc" data-sec="${key}" aria-expanded="false"${tipAttr(tip)}>${parts || '–'}</button>`;
@@ -243,8 +245,10 @@ const ShipDocs = (() => {
             : { kind: docs.every(d => d.issues.length) ? 'waiting' : 'open', text: `${inX} of ${docs.length} in Xero` };
         // 5 · LC details and final packing list
         const fin = latestOut(r, 'packing', 'final');
+        const lcc = v.lcCheck, lcErr = lcc ? failing(lcc.checks).filter(hard).length : 0;
         s[5] = fin ? { kind: 'done', text: `Generated ${day(nzYmd(fin.at))}` }
             : !r.confirmed ? { kind: 'waiting', text: 'Waiting for step 1' }
+            : lcc && lcc.isDraft && lcErr ? { kind: 'attention', text: `Draft LC: ${lcErr} to amend`, tip: 'Copy the amendment request in this step and send it to JPS' }
             : todo('packingFinal').length ? needs(todo('packingFinal').length)
             : (g.packingFinal || []).length ? { kind: 'waiting', text: 'Waiting for the LC', tip: (g.packingFinal || []).join(' · ') } : { kind: 'open', text: 'Ready to generate' };
         // Cost breakdown
@@ -321,14 +325,17 @@ const ShipDocs = (() => {
     }
 
     function checkRowsHtml(list, extraClass = '') {
-        const icon = c => c.dismissed ? '–' : c.ok === true ? '✓' : c.ok === false ? (c.level === 'block' ? '✗' : '!') : '–';
-        const cls = c => c.dismissed ? 'dismissed' : c.ok === true ? 'ok' : c.ok === false ? (c.level === 'block' ? 'fail' : 'warn') : 'na';
+        const icon = c => c.dismissed ? '–' : c.ok === true ? '✓' : c.ok === false ? (hard(c) ? '✗' : '!') : '–';
+        const cls = c => c.dismissed ? 'dismissed' : c.ok === true ? 'ok' : c.ok === false ? (hard(c) ? 'fail' : 'warn') : 'na';
+        // LC findings: the LC's own words, and what it should say with where that comes from.
+        const lcBits = c => c.field && c.ok === false && (c.lcText || c.expected)
+            ? `<span class="sd-lc-quote">${c.lcText ? `LC: “${esc(c.lcText)}”` : ''}${c.expected ? `${c.lcText ? '<br>' : ''}Should be: ${esc(c.expected)}${c.source ? ` <span class="sd-muted">— ${esc(c.source)}</span>` : ''}` : ''}</span>` : '';
         const tail = c => c.dismissed
             ? `<div class="sd-check-dis">Dismissed${esc(by(c.dismissed.by))}${c.dismissed.at ? ' · ' + esc(when(c.dismissed.at)) : ''} · <button class="btn-link" data-act="restore-check" data-check="${esc(c.id)}">Undo</button></div>`
-            : c.ok === false && c.dismissible ? `<button class="btn-link sd-check-x" data-act="dismiss-check" data-check="${esc(c.id)}" title="Leave it as it is — this stops it ${c.level === 'block' ? 'blocking' : 'showing as a warning'}">Dismiss</button>` : '';
+            : c.ok === false && c.dismissible ? `<button class="btn-link sd-check-x" data-act="dismiss-check" data-check="${esc(c.id)}" title="Leave it as it is — this stops it ${hard(c) ? 'blocking' : 'showing as a warning'}">Dismiss</button>` : '';
         return `<ul class="sd-checks ${extraClass}">${list.map(c => `
             <li class="sd-check sd-check--${cls(c)}"><span class="sd-check-i">${icon(c)}</span>
-            <span class="sd-check-body"><strong>${esc(c.title)}</strong>${c.level === 'block' ? '' : ' <span class="sd-muted">(warning)</span>'}<br><span class="sd-check-d">${esc(c.detail)}</span>${c.dismissed ? tail(c) : ''}</span>
+            <span class="sd-check-body"><strong>${esc(c.title)}</strong>${hard(c) ? '' : ' <span class="sd-muted">(warning)</span>'}<br><span class="sd-check-d">${esc(c.detail)}</span>${lcBits(c)}${c.dismissed ? tail(c) : ''}</span>
             ${c.dismissed ? '' : tail(c)}</li>`).join('')}</ul>`;
     }
 
@@ -705,19 +712,63 @@ const ShipDocs = (() => {
                 <td class="sd-muted">${esc(c.from)}</td><td>→</td><td><strong>${esc(c.to)}</strong></td></tr>`).join('')}</tbody></table>` };
     }
 
-    // ── 7 · LC details and final packing list ────────────────────────────
+    // ── 5 · The LC, its details and the final packing list ──────────────
+    // A · the draft LC (then the issued one) checked against our documents;
+    // B · its number, date and the gross weight; then the final packing list.
+    function lcUploadHtml(v) {
+        const c = v.lcCheck;
+        const label = c ? (c.isDraft ? `Draft ${c.version}` : 'Issued LC') : '';
+        return `<label class="sd-upload sd-upload--lc${c ? ' sd-upload--has' : ''}" data-kind="lcDoc">
+            <input type="file" accept="application/pdf" hidden data-upload="lcDoc">
+            <div class="sd-upload-title">Draft or issued LC (PDF)${info("The MT700 PDF from SBAC Bank — each draft, then the issued LC. Read as text (no AI) and checked against our proforma, JPS's proforma and the bales. Every version is kept.")}</div>
+            ${c ? `<div class="sd-upload-file">📄 <a href="${base(v.shipment.id)}/file?key=${encodeURIComponent(c.versions[c.versions.length - 1].key)}" target="_blank" rel="noopener" data-stop>${esc(c.filename)}</a></div>
+                <div class="sd-upload-sum">${esc(label)}${c.draftNumber ? ` · bank draft no. ${esc(c.draftNumber)}` : ''}${c.key.lcNumber ? ` · LC ${esc(c.key.lcNumber)}` : ''} · ${esc(when(c.uploadedAt))}${esc(by(c.by))}</div>
+                <span class="btn-link sd-upload-cta">Upload the next version</span>`
+            : `<span class="btn-secondary btn-sm sd-upload-cta">Choose PDF</span><div class="sd-muted sd-drop-hint">or drop it here</div>`}
+            <div class="sd-upload-busy" hidden>Reading the LC…</div>
+        </label>`;
+    }
+    function lcCheckHtml(st) {
+        const c = st.view.lcCheck;
+        if (!c) return '';
+        const k = c.key || {};
+        const ccy = k.currency || '';
+        const facts = [
+            ['Amount', k.amount != null ? money(k.amount, ccy) : '—'], ['Issued', c.isDraft ? 'draft' : day(k.issueDate) || '—'],
+            ['Latest shipment', day(k.latestShipment) || '—'], ['Expires', day(k.expiryDate) || '—'],
+            ['Present within', k.presentationDays != null ? `${k.presentationDays} days` : '—'],
+        ];
+        const errs = failing(c.checks).filter(hard).length;
+        const mail = c.isDraft && c.amendment;
+        return `<div class="sd-lcfacts">${facts.map(([l, x]) => `<span><span class="sd-muted">${esc(l)}</span> ${esc(x)}</span>`).join('')}</div>
+            ${failing(c.checks).length ? checkListHtml(c.checks) : `<p class="sd-ok-line">✓ All ${c.checks.filter(x => x.ok === true).length} checks pass — the ${c.isDraft ? 'draft' : 'LC'} matches our documents.</p>`}
+            ${mail ? `<div class="sd-amend">
+                <button class="btn-primary btn-sm" data-act="copy-amend">Copy amendment request</button>
+                <span class="sd-muted">${errs} error${errs === 1 ? '' : 's'} to amend before the LC is issued · nothing is sent from the Hub</span>
+                <details class="sd-amend-text"><summary>Show the email</summary><textarea class="sd-input" readonly rows="${Math.min(16, mail.split('\n').length + 1)}">${esc(mail)}</textarea></details>
+            </div>` : ''}
+            ${c.resolved.length ? `<h4 class="sd-h4">Fixed since the previous version</h4><ul class="sd-rc-diffs">${c.resolved.map(r => `<li class="sd-rc-ok"><span class="sd-rc-i">✓</span><span>${esc(r.title)} <span class="sd-muted">— was: ${esc(r.detail)}</span></span></li>`).join('')}</ul>` : ''}
+            ${c.diffAgainst ? `<details class="sd-lcdiff"><summary>${c.diff.length ? `${c.diff.length} clause${c.diff.length === 1 ? '' : 's'} changed` : 'No clauses changed'} since Shipment ${esc(c.diffAgainst.shipment)}'s ${c.diffAgainst.kind === 'lcFinal' ? 'LC' : 'draft LC'}</summary>
+                <ul class="sd-rc-diffs">${c.diff.map(d => `<li><span class="sd-rc-i">${d.change === 'added' ? '+' : d.change === 'removed' ? '−' : '~'}</span><span><strong>${esc(d.field)}-${esc(d.item)}</strong> ${esc(d.change)}: ${d.change === 'changed' ? `${esc(d.from)} → <strong>${esc(d.to)}</strong>` : esc(d.text)}</span></li>`).join('')}</ul></details>` : ''}
+            ${c.versions.length > 1 ? `<p class="sd-muted">Versions: ${c.versions.map(x => `<a href="${base(st.view.shipment.id)}/file?key=${encodeURIComponent(x.key)}" target="_blank" rel="noopener">${esc(x.kind === 'lcFinal' ? 'Issued' : 'Draft ' + x.version)}</a>`).join(' · ')}</p>` : ''}`;
+    }
     function finalParts(st) {
         const v = st.view, lc = v.record.lc || {}, g = v.generation, L = v.linkedLc;
         const head = {
-            n: 5, title: 'LC details and final packing list', stat: sectionStatus(st)[5],
-            info: "Once JPS has opened the LC: its number, date of issue and the gross weight, checked against the LC on the Letter of Credit tab. Then the final packing list.",
+            n: 5, title: 'The LC and the final packing list', stat: sectionStatus(st)[5],
+            info: "A · Each draft LC from JPS's bank, checked against our documents, with an amendment request to copy; then the issued LC. B · Its number, date of issue and the gross weight, checked against the LC on the Letter of Credit tab. Then the final packing list.",
         };
         if (!v.record.confirmed) return head;
         const useLc = L && (L.lcNumber !== lc.number || (L.issuedDate && L.issuedDate !== lc.date));
+        const all = [...(v.lcCheck?.checks || []), ...v.lcChecks];
         return { ...head,
-            checks: v.lcChecks.length ? v.lcChecks : null,
+            checks: all.length ? all : null,
             always: `<div class="sd-docs">${docRowHtml(st, { name: 'Final packing list', doc: 'packing', stage: 'final', issues: g.packingFinal, waiting: v.waiting?.packingFinal || [], xlsx: true, preview: 'doc=packing&stage=final', gen: 'gen-final', genLabel: 'Generate' })}</div>`,
-            body: `${L ? `<p class="sd-muted">Linked LC: <strong>${esc(L.lcNumber)}</strong>${L.issuedDate ? `, issued ${esc(day(L.issuedDate))}` : ''}${useLc ? ` · <button class="btn-link" data-act="use-lc">Use these</button>` : ''}</p>` : '<p class="sd-muted">No LC linked yet (Letter of Credit tab) — you can still enter the details.</p>'}
+            body: `<h4 class="sd-sub">A · The LC from JPS's bank</h4>
+            <div class="sd-uploads">${lcUploadHtml(v)}</div>
+            ${lcCheckHtml(st)}
+            <h4 class="sd-sub">B · LC details</h4>
+            ${L ? `<p class="sd-muted">Linked LC: <strong>${esc(L.lcNumber)}</strong>${L.issuedDate ? `, issued ${esc(day(L.issuedDate))}` : ''}${useLc ? ` · <button class="btn-link" data-act="use-lc">Use these</button>` : ''}</p>` : '<p class="sd-muted">No LC linked yet (Letter of Credit tab) — the issued LC uploaded above fills the number and date, or enter them.</p>'}
             <div class="sd-grid4">
                 <label class="sd-field"><span class="imp-field-label">LC no.</span><input class="sd-input" id="sd-lc-number" value="${esc(lc.number || '')}"></label>
                 <label class="sd-field"><span class="imp-field-label">LC date of issue</span><input class="sd-input" type="date" id="sd-lc-date" value="${esc(lc.date || '')}"></label>
@@ -742,7 +793,7 @@ const ShipDocs = (() => {
                 <td class="r sd-outs-act"><a class="btn-link" href="${b}/render?out=${encodeURIComponent(o.key)}" target="_blank" rel="noopener">Open</a> · <a class="btn-link" href="${b}/render?out=${encodeURIComponent(o.key)}&download=1" target="_blank" rel="noopener">Download PDF</a>${o.doc === 'packing' ? ` · <a class="btn-link" href="${b}/xlsx?out=${encodeURIComponent(o.key)}">.xlsx</a>` : ''}</td></tr>`).join('')}</tbody></table>`
                 : '<p class="sd-muted">No documents generated yet.</p>'}
             <h4 class="sd-h4">Supplier files</h4>
-            ${(r.fileHistory || []).map(f => `<div class="sd-muted">📄 <a href="${b}/file?key=${encodeURIComponent(f.key)}" target="_blank" rel="noopener">${esc(f.filename)}</a> · ${esc({ proforma: "Pistoni's proforma", packingList: "Pistoni's packing list", jpsInvoice: "JPS's proforma" }[f.kind] || f.kind)} · ${esc(when(f.uploadedAt))}${esc(by(f.by))}</div>`).join('') || '<div class="sd-muted">No files yet.</div>'}
+            ${(r.fileHistory || []).map(f => `<div class="sd-muted">📄 <a href="${b}/file?key=${encodeURIComponent(f.key)}" target="_blank" rel="noopener">${esc(f.filename)}</a> · ${esc({ proforma: "Pistoni's proforma", packingList: "Pistoni's packing list", jpsInvoice: "JPS's proforma", lcDraft: 'Draft LC', lcFinal: 'Issued LC' }[f.kind] || f.kind)} · ${esc(when(f.uploadedAt))}${esc(by(f.by))}</div>`).join('') || '<div class="sd-muted">No files yet.</div>'}
             <h4 class="sd-h4">Activity</h4>
             <ul class="sd-log">${(r.log || []).map(l => `<li><span class="sd-muted">${esc(when(l.at))}${esc(by(l.by))}</span> ${esc(l.action)}</li>`).join('')}</ul>`,
         };
@@ -920,6 +971,7 @@ const ShipDocs = (() => {
     }
 
     async function upload(st, kind, file) {
+        if (kind === 'lcDoc') return uploadLc(st, file);
         if (file.type && file.type !== 'application/pdf') { toast('Upload the supplier PDF'); return; }
         await flushSave(st);
         const card = st.panel.querySelector(`.sd-upload[data-kind="${kind}"]`);
@@ -933,6 +985,71 @@ const ShipDocs = (() => {
         } catch (e) {
             if (e.body && e.body.record) { setView(st, e.body); draw(st); }
             toast('Could not read the PDF: ' + e.message);
+            card?.classList.remove('sd-upload--busy');
+            if (busy) busy.hidden = true;
+        }
+    }
+
+    // The LC is read as text in the browser (pdf.js, loaded on first use) and
+    // parsed on the server without AI.
+    const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+    let pdfjsLoading = null;
+    function loadPdfJs() {
+        if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+        return pdfjsLoading || (pdfjsLoading = new Promise((res, rej) => {
+            const sc = document.createElement('script');
+            sc.src = PDFJS + 'pdf.min.js';
+            sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+            sc.onerror = () => { pdfjsLoading = null; rej(new Error('Could not load the PDF reader')); };
+            document.head.appendChild(sc);
+        }));
+    }
+    // Lines in reading order: text runs grouped by their baseline, left to right.
+    async function pdfText(file) {
+        const lib = await loadPdfJs();
+        const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        const out = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+            const tc = await (await doc.getPage(i)).getTextContent();
+            const rows = [];
+            for (const it of tc.items) {
+                if (!it.str) continue;
+                const x = it.transform[4], y = it.transform[5];
+                let row = rows.find(r => Math.abs(r.y - y) < 2.5);
+                if (!row) rows.push(row = { y, parts: [] });
+                row.parts.push({ x, w: it.width || 0, s: it.str });
+            }
+            rows.sort((a, b) => b.y - a.y);
+            for (const r of rows) {
+                r.parts.sort((a, b) => a.x - b.x);
+                let line = '', end = null;
+                for (const p of r.parts) {
+                    if (end != null && p.x - end > 1.5 && !/\s$/.test(line) && !/^\s/.test(p.s)) line += ' ';
+                    line += p.s; end = p.x + p.w;
+                }
+                if (line.trim()) out.push(line);
+            }
+        }
+        return out.join('\n');
+    }
+    async function uploadLc(st, file) {
+        if (file.type && file.type !== 'application/pdf') { toast("Upload the bank's LC PDF"); return; }
+        await flushSave(st);
+        const card = st.panel.querySelector('.sd-upload[data-kind="lcDoc"]');
+        card?.classList.add('sd-upload--busy');
+        const busy = card?.querySelector('.sd-upload-busy'); if (busy) busy.hidden = false;
+        try {
+            const [data, text] = await Promise.all([
+                new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('Could not read the file')); r.readAsDataURL(file); }),
+                pdfText(file),
+            ]);
+            const view = await send(`${base(st.ship.id)}/lc-doc`, 'POST', { filename: file.name, data, text });
+            st.open.add('5');
+            setView(st, view); draw(st);
+            const c = view.lcCheck, errs = c ? failing(c.checks).filter(hard).length : 0;
+            toast(c && !c.isDraft ? `Issued LC read${c.key.lcNumber ? ' — ' + c.key.lcNumber : ''}` : errs ? `Draft LC read — ${errs} thing${errs === 1 ? '' : 's'} to amend` : 'Draft LC read — it matches our documents');
+        } catch (e) {
+            toast('Could not read the LC: ' + e.message);
             card?.classList.remove('sd-upload--busy');
             if (busy) busy.hidden = true;
         }
@@ -964,6 +1081,12 @@ const ShipDocs = (() => {
         const r = st.review;
         if (a === 'settings') return openSettings(() => load(st));
         if (a === 'to-lc') return st.opts.openTab && st.opts.openTab('lc');
+        if (a === 'copy-amend') {
+            const text = st.view.lcCheck?.amendment || '';
+            try { await navigator.clipboard.writeText(text); toast('Amendment request copied — paste it into your email to JPS'); }
+            catch { const d = $(st, '.sd-amend-text'); if (d) { d.open = true; d.querySelector('textarea')?.select(); } toast('Copy the email from the box below'); }
+            return;
+        }
         if (a === 'add-bale') {
             const max = Math.max(0, ...(r.bales || []).map(b => Number(b.n) || 0));
             r.bales = [...(r.bales || []), { n: max + 1, kg: null, colour: '' }];
@@ -1115,7 +1238,7 @@ const ShipDocs = (() => {
         }
         if (a === 'dismiss-check' || a === 'restore-check') {
             const id = btn.dataset.check;
-            const all = [...(st.view.checks || []), ...(st.view.jpsChecks || []), ...(st.view.lcChecks || [])];
+            const all = [...(st.view.checks || []), ...(st.view.jpsChecks || []), ...(st.view.lcChecks || []), ...(st.view.lcCheck?.checks || [])];
             const c = all.find(x => x.id === id);
             if (a === 'dismiss-check' && c && c.level === 'block'
                 && !confirm(`Dismiss "${c.title}"?\n\n${c.detail}\n\nIt will stop blocking, and the dismissal is logged under your name. If these figures change and the check fails differently, it comes back.`)) return;
@@ -1305,6 +1428,7 @@ const ShipDocs = (() => {
                     ${inp('Port of loading', 'jps.portOfLoading', s.jps.portOfLoading)}${inp('Destination', 'jps.destination', s.jps.destination)}${inp('Freight terms', 'jps.freightTerms', s.jps.freightTerms)}</div>`,
             documents: `
                 <div class="sd-grid3">${inp('HS code', 'hsCode', s.hsCode)}${inp('Packing — draft packing list', 'packingSpec.draft', s.packingSpec.draft)}${inp('Packing — final packing list', 'packingSpec.final', s.packingSpec.final)}</div>
+                <div class="sd-grid3">${inp('Draft LC: lead time to the latest shipment (days)', 'lcMinLeadDays', s.lcMinLeadDays, 'type="number" min="0" step="1" title="Warn when a draft LC\'s latest date of shipment (F44C) is fewer days away than this"')}</div>
                 <p class="sd-warn-text">Match the packing wording in this shipment's LC — earlier LCs required exactly “export standard seaworthy packaging”.</p>
                 <div class="sd-grid1">${ta('Proforma terms & conditions (one per line)', 'terms', s.terms, 7)}</div>`,
             xero: `

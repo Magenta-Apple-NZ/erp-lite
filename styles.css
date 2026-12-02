@@ -7265,3 +7265,14 @@ textarea.sd-input { resize: vertical; }
     .dbx-ch .dbx-seg { order: 3; }
     .dbx-tl-name { font-size: 12px; }
 }
+
+/* Export documents step 5 — the draft / issued LC check */
+.sd-lc-quote { display: block; margin-top: 0.25rem; font-size: 0.76rem; color: #334155; background: #f8fafc; border-left: 3px solid #cbd5e1; padding: 0.25rem 0.5rem; border-radius: 0 4px 4px 0; overflow-wrap: anywhere; }
+.sd-lcfacts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.75rem 0 0.25rem; font-size: 0.82rem; }
+.sd-ok-line { margin: 0.6rem 0; color: #15803d; font-size: 0.85rem; font-weight: 600; }
+.sd-amend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.75rem 0; }
+.sd-amend-text { flex-basis: 100%; }
+.sd-amend-text summary { cursor: pointer; font-size: 0.8rem; color: #2563eb; }
+.sd-amend-text textarea { width: 100%; margin-top: 0.4rem; font-family: inherit; font-size: 0.82rem; line-height: 1.45; resize: vertical; }
+.sd-lcdiff { margin: 0.75rem 0; }
+.sd-lcdiff summary { cursor: pointer; font-size: 0.8rem; font-weight: 600; color: #475569; }
