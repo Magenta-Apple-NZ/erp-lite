@@ -360,3 +360,55 @@ test("JPS's contract terms: the proforma's own, changeable after confirming, nev
     assert.ok(!v.lcChecks.some(c => /date of shipment|Expiry|Container/i.test(c.title)), 'not checked against the LC');
     assert.equal((await call(recordApi.onRequestPatch, 'PATCH', '/r', { jpsContract: {} })).body.record.jpsConfirmed?.at != null, true);
 });
+
+test('draft LC: uploaded with its text, checked on read, over MCP; the issued LC fills number and date', async () => {
+    const { readFileSync } = await import('node:fs');
+    const DRAFT = readFileSync(new URL('./fixtures/lc-draft-43.txt', import.meta.url), 'utf8');
+    const lcDocApi = await import('../functions/api/import/export-docs/[id]/lc-doc.js');
+    await uploadBoth();
+    await call(confirmApi.onRequestPost, 'POST', '/c');
+    let v = (await call(recordApi.onRequestGet, 'GET', '/r')).body;
+    await call(recordApi.onRequestPatch, 'PATCH', '/r', {
+        exportInvoice: { ...v.record.exportInvoice, number: '102/2026', date: '2026-11-17', rate: 1.18, rateConfirmed: true, numberConfirmed: true },
+        jps: { number: 'JPSE-102/2026', date: '2026-11-10', currency: 'USD', lines: [] },
+    });
+    assert.equal((await call(lcDocApi.onRequestPost, 'POST', '/l', { filename: 'x.pdf', data: PDF_B64, text: '' })).status, 422, 'no text, no check');
+    assert.equal((await call(lcDocApi.onRequestPost, 'POST', '/l', { filename: 'x.pdf', data: PDF_B64, text: 'Hello' })).status, 422, 'not an MT700');
+
+    const up = await call(lcDocApi.onRequestPost, 'POST', '/l', { filename: '1ST_DRAFT_26114192_USD2139340_JPS_261202_143819.pdf', data: PDF_B64, text: DRAFT });
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    v = up.body;
+    assert.equal(v.lcCheck.kind, 'lcDraft');
+    assert.equal(v.lcCheck.version, 1);
+    assert.equal(v.lcCheck.checks.filter(c => c.ok === false && c.level === 'error').length, 6);
+    assert.match(v.lcCheck.amendment, /^Thanks for the draft LC for Shipment 43/);
+    assert.equal(v.status, 'draft', 'a draft LC issues nothing');
+    assert.match(v.record.log[0].action, /Uploaded draft LC version 1 \(bank draft no\. 26114192\)/);
+
+    // The ONCHUNGA warning can be dismissed; an error can't.
+    assert.equal((await call(recordApi.onRequestPatch, 'PATCH', '/r', { dismiss: 'lcd-beneficiary' })).status, 200);
+    assert.equal((await call(recordApi.onRequestPatch, 'PATCH', '/r', { dismiss: 'lcd-reexport-count' })).status, 409);
+
+    const rpc = async args => (await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'shipment_export_docs', arguments: args } }, { env, user: 't' })).result;
+    const d = (await rpc({ shipment: 43 })).structuredContent;
+    assert.equal(d.lcCheck.checked.version, 1);
+    assert.equal(d.lcCheck.fields.amount, 21393.4);
+    const f = d.lcCheck.findings.find(x => x.field === 'F46A' && x.item === '06');
+    assert.equal(f.level, 'error');
+    assert.equal(f.expected, '102/2026 dated 17.11.2026');
+    assert.ok(d.lcCheck.findings.find(x => x.field === 'F59').dismissedBy);
+    assert.ok(d.failingChecks.some(x => /re-export clauses/.test(x.check)));
+    assert.ok(!JSON.stringify(d.lcCheck).includes('17262'), 'no supplier EUR figures');
+
+    const issued = DRAFT.replace('Issue of Documentary Credit [DRAFT]', 'Issue of Documentary Credit')
+        .replace('F20: Documentary Credit Number\n-', 'F20: Documentary Credit Number\n320126012345')
+        .replace('261202 2026 Dec 02', '261208 2026 Dec 08');
+    v = (await call(lcDocApi.onRequestPost, 'POST', '/l', { filename: 'LC.pdf', data: PDF_B64, text: issued })).body;
+    assert.equal(v.lcCheck.kind, 'lcFinal');
+    assert.equal(v.record.lc.number, '320126012345');
+    assert.equal(v.record.lc.date, '2026-12-08');
+    assert.equal(v.status, 'lc_issued');
+    assert.equal(v.lcCheck.amendment, '', 'no amendment email for an issued LC');
+    assert.equal(v.lcCheck.checks.find(c => c.id === 'lcd-doc-dates').ok, false, '47A-03: the final packing list would carry our proforma date');
+    assert.equal(v.record.lcDocs.length, 2);
+});

@@ -121,6 +121,9 @@ export const SETTINGS_SEED = {
     lastInvoiceNumber: '101/2026',
     baleMinKg: 150,
     baleMaxKg: 650,
+    // Draft LC check: warn when the latest shipment date (F44C) is fewer than
+    // this many days away.
+    lcMinLeadDays: 30,
     // JPS's handling & sorting margin per kg over our export rate (≈ 0.63 on
     // recent shipments): the JPS invoice is checked against it.
     jpsMarginPerKg: 0.63,
@@ -594,7 +597,8 @@ export function lcComplete(lc) {
 export function deriveStatus(record) {
     const r = record || {};
     if ((r.outputs || []).some(o => o.doc === 'packing' && o.stage === 'final')) return 'final';
-    if (r.confirmed && lcComplete(r.lc)) return 'lc_issued';
+    // LC issued once its number and date are known (the gross weight comes later).
+    if (r.confirmed && String(r.lc?.number || '').trim() && isYmd(r.lc?.date)) return 'lc_issued';
     if (r.confirmed) return 'draft';
     if (r.files?.packingList || r.files?.proforma || (r.review?.bales || []).length) return 'review';
     return 'not_started';
@@ -1236,6 +1240,7 @@ export function sanitiseSettings(input) {
         lastInvoiceNumber: cleanStr(base.lastInvoiceNumber, 20),
         baleMinKg: toNum(base.baleMinKg) ?? 150,
         baleMaxKg: toNum(base.baleMaxKg) ?? 650,
+        lcMinLeadDays: toNum(base.lcMinLeadDays) ?? 30,
         jpsMarginPerKg: toNum(base.jpsMarginPerKg),
         xero: {
             supplierContact: cleanStr(base.xero?.supplierContact, 120),

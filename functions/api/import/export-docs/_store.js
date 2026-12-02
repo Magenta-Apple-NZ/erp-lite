@@ -7,6 +7,8 @@
 //   shipdocs:settings            document settings (letterhead, JPS, terms…)
 //   shipdocs:asset:<name>        { mediaType, data }  signature / seal images
 //   shipdocs:file:<key>          supplier PDF, base64   key = <shipId>:<kind>:<ts>
+//                                (also the draft / issued LC PDFs: kind lcDraft / lcFinal;
+//                                their text is on the record's lcDocs)
 //   shipdocs:out:<key>           generated document { html, data }
 
 import { getJson, putJson, whoami } from '../../stock/_store.js';
@@ -15,6 +17,7 @@ import {
     mergeSettings, emptyReview, runChecks, baleTotals, invoiceAmount, exportInvoiceDefaults,
     generationIssues, lcCrossChecks, deriveStatus, STATUS_LABELS, hasUnconfirmedChanges, missingSettings, blockingFailures, waitsForLc,
 } from '../_exportdocs.js';
+import { lcCheckView, parseMt700 } from '../_lcdraft.js';
 import { jpsChecks, jpsSplit, xeroDocs, costPlan, convertDocToNzd, reconcile } from '../_shipxero.js';
 import { nzToday } from '../../_dates.js';
 
@@ -30,9 +33,11 @@ export const K = {
 };
 export const ASSET_NAMES = ['signature', 'seal'];
 export const KINDS = ['packingList', 'proforma', 'jpsInvoice'];
+// Draft and issued LCs (MT700), read without AI: see ../_lcdraft.js.
+export const LC_KINDS = ['lcDraft', 'lcFinal'];
 
 export function blankRecord(shipmentId) {
-    return { shipmentId, files: {}, fileHistory: [], extractions: {}, review: null, confirmed: null, exportInvoice: null, jps: null, xero: {}, lc: {}, dismissed: {}, outputs: [], log: [] };
+    return { shipmentId, files: {}, fileHistory: [], extractions: {}, review: null, confirmed: null, exportInvoice: null, jps: null, xero: {}, lc: {}, lcDocs: [], dismissed: {}, outputs: [], log: [] };
 }
 
 export async function loadRecord(env, shipmentId) {
@@ -124,6 +129,28 @@ export async function buildView(env, shipmentId) {
     const confirmedOk = record.confirmed ? !blockingFailures(runChecks(record.confirmed, { settings, shipmentNumber: number, dismissed: record.dismissed })).length : false;
     const jpsOk = !blockingFailures(jChecks).length;
     const jpsFailures = blockingFailures(jChecks).map(c => c.title);
+    // Draft / issued LC check, against the previous shipment's LC for the diff.
+    const prevLcRec = all
+        .filter(r => r.shipmentId !== shipmentId && (r.lcDocs || []).length)
+        .map(r => ({ n: numberOf(r.shipmentId), r }))
+        .filter(x => x.n != null && (number == null || x.n < number))
+        .sort((a, b) => b.n - a.n)[0];
+    let prevLc = null;
+    if (prevLcRec) {
+        const docs = prevLcRec.r.lcDocs;
+        const d = [...docs].reverse().find(x => x.kind === 'lcFinal') || docs[docs.length - 1];
+        prevLc = { shipmentNumber: prevLcRec.n, kind: d.kind, parsed: parseMt700(d.text) };
+    }
+    const lcCheck = lcCheckView({
+        docs: record.lcDocs,
+        ctx: {
+            shipmentNumber: number,
+            exportInvoice: { ...exportInvoice, amount: confirmedTotals ? invoiceAmount(confirmedTotals.netKg, exportInvoice.rate) : null },
+            jps: record.jps ? { number: record.jps.number, date: record.jps.date } : null,
+            totals: confirmedTotals, settings, today: nzToday(), lc: record.lc, outputs: record.outputs,
+        },
+        prevLc, dismissed: record.dismissed,
+    });
     const gen = (doc, stage) => generationIssues({ record: rec, settings, doc, stage, shipmentNumber: number, otherInvoiceNumbers, jpsFailures, hasSignature });
     const generation = { packingDraft: gen('packing', 'draft'), proforma: gen('proforma'), packingFinal: gen('packing', 'final'), jpsContract: gen('jps') };
     return {
@@ -148,6 +175,7 @@ export async function buildView(env, shipmentId) {
             proformaDate: lc.proformaDate || '', amount: lc.amount || null, currency: lc.currency || '',
         } : null,
         lcChecks: lcCrossChecks(rec, lc, settings),
+        lcCheck,
         otherInvoiceNumbers,
         jpsChecks: jChecks,
         jpsSplit: jpsSplit(rec),

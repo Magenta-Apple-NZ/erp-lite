@@ -70,6 +70,31 @@ function orderSummary(o) {
 }
 
 // "123", "pks123", "PKS-0123" → "PKS-0123"
+// The draft / issued LC check for shipment_export_docs: enough to read the
+// findings without the PDF. Supplier EUR prices never appear here.
+function lcCheckBlock(c) {
+    if (!c) return null;
+    const k = c.key || {};
+    return {
+        checked: { kind: c.kind === 'lcFinal' ? 'issued LC' : 'draft LC', version: c.version, filename: c.filename, uploaded: c.uploadedAt ? nzYmd(c.uploadedAt) : null, bankDraftNumber: c.draftNumber || null },
+        versions: (c.versions || []).map(x => ({ kind: x.kind === 'lcFinal' ? 'issued LC' : 'draft LC', version: x.version, filename: x.filename, uploaded: x.uploadedAt ? nzYmd(x.uploadedAt) : null })),
+        fields: {
+            lcNumber: k.lcNumber, issueDate: k.issueDate, expiryDate: k.expiryDate, expiryPlace: k.expiryPlace,
+            currency: k.currency, amount: k.amount, latestShipmentDate: k.latestShipment, presentationDays: k.presentationDays,
+            beneficiary: k.beneficiary ? k.beneficiary.join(', ') : null,
+        },
+        findings: (c.checks || []).filter(x => x.ok === false).map(x => ({
+            level: x.level, check: x.title, field: x.field || null, item: x.item || null, lcText: x.lcText || null,
+            expected: x.expected || null, source: x.source || null, detail: x.detail,
+            ...(x.dismissed && { dismissedBy: x.dismissed.by, dismissedOn: x.dismissed.at ? nzYmd(x.dismissed.at) : null }),
+        })),
+        passed: (c.checks || []).filter(x => x.ok === true).map(x => x.title),
+        fixedSincePreviousVersion: c.resolved || [],
+        changedSincePreviousLc: c.diffAgainst ? { against: `Shipment ${c.diffAgainst.shipment} (${c.diffAgainst.kind === 'lcFinal' ? 'issued' : 'draft'})`, clauses: c.diff } : null,
+        amendmentRequest: c.amendment || null,
+    };
+}
+
 function normaliseOrderId(s) {
     const m = String(s || '').trim().match(/^(?:PKS-?)?0*(\d+)$/i);
     return m ? `PKS-${m[1].padStart(4, '0')}` : String(s || '').trim().toUpperCase();
@@ -257,7 +282,7 @@ export const TOOLS = [
     {
         name: 'shipment_export_docs',
         title: 'Shipment export documents',
-        description: 'The export-document stage of an import shipment (Pistoni packing list + proforma → Enviroware packing list + proforma invoice to JPS Enterprise). For one shipment: status (In review / Draft / LC issued / Final), the confirmed bales (bale number, net kg, white or coloured), totals, the supplier invoice (internal: EUR lines), the export invoice (number, date, USD rate per kg, amount), the JPS invoice split into LC deposit and handling & sorting, the three stage-1 invoices in Xero (Pistoni bill, our proforma, JPS bill) with status and NZD paid, cost-breakdown lines the documents would change, LC details, failing checks, what still blocks each document, and links to the generated documents and supplier PDFs (paths on the Hub). Omit shipment for a one-line summary of every shipment that has export documents.',
+        description: 'The export-document stage of an import shipment (Pistoni packing list + proforma → Enviroware packing list + proforma invoice to JPS Enterprise). For one shipment: status (In review / Draft / LC issued / Final), the confirmed bales (bale number, net kg, white or coloured), totals, the supplier invoice (internal: EUR lines), the export invoice (number, date, USD rate per kg, amount), the draft / issued LC check (lcCheck: the version checked, the LC key fields, findings with level, field, item, LC text, expected value and source, what the last version fixed, clauses changed since the previous shipment LC, and the amendment request text), the JPS invoice split into LC deposit and handling & sorting, the three stage-1 invoices in Xero (Pistoni bill, our proforma, JPS bill) with status and NZD paid, cost-breakdown lines the documents would change, LC details, failing checks, what still blocks each document, and links to the generated documents and supplier PDFs (paths on the Hub). Omit shipment for a one-line summary of every shipment that has export documents.',
         inputSchema: {
             type: 'object',
             properties: { shipment: { type: 'integer', description: 'Shipment number, e.g. 43' } },
@@ -309,8 +334,9 @@ export const TOOLS = [
                     } }),
                 })),
                 costBreakdownChanges: (v.costPlan?.changes || []).map(c => `${c.label}: ${c.from} → ${c.to} (from ${c.source})`),
-                failingChecks: [...v.checks, ...(v.jpsChecks || []), ...v.lcChecks].filter(x => x.ok === false && !x.dismissed).map(x => ({ check: x.title, level: x.level, detail: x.detail })),
-                dismissedChecks: [...v.checks, ...(v.jpsChecks || []), ...v.lcChecks].filter(x => x.dismissed).map(x => ({ check: x.title, detail: x.detail, dismissedBy: x.dismissed.by, dismissedOn: x.dismissed.at ? nzYmd(x.dismissed.at) : null })),
+                failingChecks: [...v.checks, ...(v.jpsChecks || []), ...v.lcChecks, ...(v.lcCheck?.checks || [])].filter(x => x.ok === false && !x.dismissed).map(x => ({ check: x.title, level: x.level, detail: x.detail })),
+                dismissedChecks: [...v.checks, ...(v.jpsChecks || []), ...v.lcChecks, ...(v.lcCheck?.checks || [])].filter(x => x.dismissed).map(x => ({ check: x.title, detail: x.detail, dismissedBy: x.dismissed.by, dismissedOn: x.dismissed.at ? nzYmd(x.dismissed.at) : null })),
+                lcCheck: lcCheckBlock(v.lcCheck),
                 blockedBy: v.generation,
                 documents: (r.outputs || []).map(o => ({
                     name: o.name, generated: nzYmd(o.at), by: o.by, filename: o.filename,
@@ -318,7 +344,7 @@ export const TOOLS = [
                     link: `${base(ship.id)}/render?out=${encodeURIComponent(o.key)}`,
                     ...(o.doc === 'packing' && { xlsx: `${base(ship.id)}/xlsx?out=${encodeURIComponent(o.key)}` }),
                 })),
-                supplierFiles: Object.values(r.files || {}).map(f => ({ kind: f.kind, filename: f.filename, uploaded: nzYmd(f.uploadedAt), link: `${base(ship.id)}/file?key=${encodeURIComponent(f.key)}` })),
+                supplierFiles: [...Object.values(r.files || {}), ...(r.lcDocs || [])].map(f => ({ kind: f.kind, ...(f.version && { version: f.version }), filename: f.filename, uploaded: nzYmd(f.uploadedAt), link: `${base(ship.id)}/file?key=${encodeURIComponent(f.key)}` })),
             };
         },
     },

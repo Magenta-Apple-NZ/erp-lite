@@ -91,7 +91,7 @@ async function dismissal(env, shipmentId, body, who) {
         return jsonResponse(await buildView(env, shipmentId));
     }
     const view = await buildView(env, shipmentId);
-    const c = [...view.checks, ...(view.jpsChecks || []), ...(view.lcChecks || [])].find(x => x.id === id);
+    const c = [...view.checks, ...(view.jpsChecks || []), ...(view.lcChecks || []), ...(view.lcCheck?.checks || [])].find(x => x.id === id);
     if (!c) return errResponse('Unknown check', 404);
     if (c.ok !== false) return errResponse(`"${c.title}" isn't failing`, 409);
     if (!c.dismissible) return errResponse(`"${c.title}" can't be dismissed — the documents need it fixed`, 409);
