@@ -94,6 +94,9 @@ function fyLabel(year, month) {
 // has no countable product kg (e.g. freight-only or empty lines).
 export function rowFromOrder(order, itemsMap = null) {
     if (!order || !Array.isArray(order.lines)) return null;
+    // A void order is not a sale: no row, so syncSalesHistory removes it (and
+    // with it the stock it used). Setting it back to another status re-adds it.
+    if (order.status === 'void') return null;
     const buckets = { bundles: 0, loose: 0, ecoTies: 0 };
     const sizes   = { oneKg: 0, tenKg: 0 };
     // type×size cross, so charts can split a type by size: b1/b10, l1/l10, e1/e10.

@@ -63,7 +63,7 @@ export function buildFeedItems({ orders = [], shipments = [], taxDates = {}, gca
     const items = [];
 
     // 1. Orders pending Xero push — one card, back tomorrow if dismissed.
-    const pending = (orders || []).filter(o => o && !o.xeroInvoiceId && o.status !== 'cancelled');
+    const pending = (orders || []).filter(o => o && !o.xeroInvoiceId && o.status !== 'cancelled' && o.status !== 'void');
     if (pending.length) {
         items.push({
             id: `orders-pending-xero-${today}`,

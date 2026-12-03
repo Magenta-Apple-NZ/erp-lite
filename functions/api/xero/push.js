@@ -46,6 +46,7 @@ export async function onRequestPost({ env, request }) {
         if (order.xeroInvoiceId) {
             return errResponse('Invoice already created: ' + order.xeroInvoiceNumber, 409);
         }
+        if (order.status === 'void') return errResponse('This order is void — change its status before sending it to Xero', 409);
         const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         let contactId  = order.customer?.xeroContactId || '';
         let resolvedBy = null;

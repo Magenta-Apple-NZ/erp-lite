@@ -453,7 +453,7 @@ const DashboardView = (() => {
             const late = s.milestones.find(m => m.date && !m.done && m.date < today);
             if (late) add('amber', `<b>#${esc(s.number)} ${esc(late.label)}</b><span class="dbx-sub"> · was due ${dm(late.date)}, not ticked</span>`, `#imports/ship/${encodeURIComponent(s.id)}`, 'Shipment →');
         }
-        const unsent = (state.orders || []).filter(o => !o.xeroInvoiceId && o.status !== 'cancelled').length;
+        const unsent = (state.orders || []).filter(o => !o.xeroInvoiceId && o.status !== 'cancelled' && o.status !== 'void').length;
         if (unsent) add('amber', `<b>${unsent} order${unsent === 1 ? '' : 's'} not sent to Xero</b>`, '#orders', 'Orders →');
         if (d.error) add('amber', `<b>Stock and sales figures didn't load</b><span class="dbx-sub"> · ${esc(d.error)}</span>`, '#dashboard', '');
 

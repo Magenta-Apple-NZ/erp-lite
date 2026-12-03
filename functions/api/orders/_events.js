@@ -17,7 +17,7 @@
 import { userFromRequest } from '../_users.js';
 import { syncSalesHistory } from '../sales-history/_writer.js';
 
-const STATUS_LABELS = { new: 'New', reviewed: 'Reviewed', sent_to_xero: 'Sent to Xero', dispatched: 'Complete', backorder: 'Backorder', paid: 'Paid' };
+const STATUS_LABELS = { new: 'New', reviewed: 'Reviewed', sent_to_xero: 'Sent to Xero', dispatched: 'Complete', backorder: 'Backorder', void: 'Void', paid: 'Paid' };
 const KINDS    = new Set(['change', 'document', 'system']);
 const DOCS     = new Set(['slip', 'address', 'label']);
 const CHANNELS = new Set(['printnode', 'browser', 'download', 'view']);

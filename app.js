@@ -141,7 +141,7 @@ async function fetchNotificationItems() {
     const items = [];
 
     // 1. Orders pending Xero push
-    const pendingPush = (orders || []).filter(o => !o.xeroInvoiceId && o.status !== 'cancelled');
+    const pendingPush = (orders || []).filter(o => !o.xeroInvoiceId && o.status !== 'cancelled' && o.status !== 'void');
     if (pendingPush.length) {
         items.push({
             id: 'orders-pending-xero',

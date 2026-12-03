@@ -623,6 +623,15 @@ test('a catalogue SKU with no product type (Hessian) is never filed as a product
     assert.equal(r.date, '2026-09-04');
 });
 
+test('a void order is not a sale: no sales row, so it uses no stock; back to another status it counts again', () => {
+    const itemsMap = new Map([['PT-B-10', { id: 'PT-b-10', name: 'Prime Ties - Bundled - 10kg Box', kgPerUnit: 10, type: 'bundles', size: 'tenKg' }]]);
+    const order = { id: 'PKS-2001', createdAt: '2026-11-20T02:00:00Z', status: 'sent_to_xero', customer: { name: 'Farmlands' }, shipTo: {},
+        lines: [{ sku: 'PT-b-10', description: 'Prime Ties - Bundled - 10kg Box', quantity: 3, unitPrice: 120, kgPerUnit: 10 }] };
+    assert.equal(rowFromOrder(order, itemsMap).bundlesKg, 30);
+    assert.equal(rowFromOrder({ ...order, status: 'void' }, itemsMap), null);
+    assert.equal(rowFromOrder({ ...order, status: 'backorder' }, itemsMap).bundlesKg, 30);
+});
+
 // ── COGS ─────────────────────────────────────────────────────────────────
 import { cogsFor } from '../functions/api/stock/_engine.js';
 

@@ -52,6 +52,7 @@ const Orders = (() => {
         sent_to_xero: 'Sent to Xero',
         dispatched:   'Complete',
         backorder:    'Backorder',
+        void:         'Void',
         paid:         'Paid',
     };
     // The three non-linear stages offered in the status dropdown. Legacy
@@ -61,6 +62,7 @@ const Orders = (() => {
         { value: 'sent_to_xero', label: 'Sent to Xero' },
         { value: 'dispatched',   label: 'Complete' },
         { value: 'backorder',    label: 'Backorder' },
+        { value: 'void',         label: 'Void' },
     ];
     function statusStageOptions(order) {
         const cur = order.status === 'reviewed' ? 'new' : order.status;
@@ -74,6 +76,7 @@ const Orders = (() => {
         sent_to_xero: '#8b5cf6',
         dispatched:   '#10b981',
         backorder:    '#ea580c',
+        void:         '#64748b',
         paid:         '#047857',
     };
 
@@ -273,6 +276,7 @@ const Orders = (() => {
                 <option value="sent_to_xero">${statusLabelForRole('sent_to_xero')}</option>
                 <option value="dispatched">Dispatched</option>
                 <option value="backorder">Backorder</option>
+                <option value="void">Void</option>
                 <option value="paid">Paid</option>
             </select>
             <button class="btn-secondary btn-sm" id="filter-clear">Clear</button>
@@ -402,7 +406,7 @@ const Orders = (() => {
                             <td class="order-date">${fmtDate(o.createdAt)}</td>
                             <td class="order-total">$${fmt(orderTotal(o))}</td>
                             ${cols.map(c => `<td class="order-num">${c.get(o)}</td>`).join('')}
-                            <td class="order-status-cell">${statusBadge(o.status)}${o.paidAt ? '<span class="paid-badge" title="Paid">✓ Paid</span>' : ''}${!o.xeroInvoiceNumber && orderMissingFreight(o)
+                            <td class="order-status-cell">${statusBadge(o.status)}${o.paidAt ? '<span class="paid-badge" title="Paid">✓ Paid</span>' : ''}${!o.xeroInvoiceNumber && o.status !== 'void' && orderMissingFreight(o)
                                 ? '<span class="paid-badge" style="background:#fff4e5;color:#9a4b00;border:1px solid #f0c38e;" title="Product lines but no courier/freight line — add one before pushing to Xero (unless pickup)">🚚 No freight</span>'
                                 : ''}</td>
                             <td class="order-xero">${o.xeroInvoiceNumber
@@ -1713,7 +1717,7 @@ const Orders = (() => {
             // Created in Xero — pushing would duplicate, so link instead.
             xeroMain = `<button id="link-xero-primary-btn" class="btn-primary split-btn-main">Link Xero Invoice</button>`;
         } else {
-            xeroMain = `<button id="push-xero-btn" class="btn-primary split-btn-main"${!xeroConnected ? ' disabled' : ''}>Send to Xero</button>`;
+            xeroMain = `<button id="push-xero-btn" class="btn-primary split-btn-main"${!xeroConnected || order.status === 'void' ? ' disabled' : ''}>Send to Xero</button>`;
         }
         const xeroItems = `<button class="overflow-item" id="link-xero-btn">Link to Xero…</button>`
             + (invoiced
@@ -3197,6 +3201,15 @@ const Orders = (() => {
             statusSel.addEventListener('change', async e => {
                 const newStatus = e.target.value;
                 const prev = order.status;
+                if (newStatus === 'void' && prev !== 'void') {
+                    const ref = order.id;
+                    const xero = order.xeroInvoiceNumber
+                        ? `\n\nIts Xero invoice ${order.xeroInvoiceNumber} is not changed — void it in Xero too.` : '';
+                    if (!confirm(`Void ${ref}?\n\nIt comes off sales history and stock, and can't be sent to Xero. Change the status back to undo.${xero}`)) {
+                        e.target.value = prev;
+                        return;
+                    }
+                }
                 try {
                     await api('/api/orders/' + orderId, {
                         method: 'PATCH',
