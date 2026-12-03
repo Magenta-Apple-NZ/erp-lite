@@ -11,6 +11,32 @@ const LC = (() => {
         return r.json();
     }
 
+    // Full-screen "Reading…" overlay while an LC PDF goes through the AI.
+    function showExtractOverlay(msg) {
+        let ov = document.getElementById('lc-extract-overlay');
+        if (!ov) {
+            ov = document.createElement('div');
+            ov.id = 'lc-extract-overlay';
+            ov.className = 'lc-extract-overlay';
+            ov.innerHTML = '<div class="lc-extract-overlay-box">'
+                + '<div class="lc-extract-overlay-spinner"></div>'
+                + '<div class="lc-extract-overlay-msg" id="lc-extract-overlay-msg"></div>'
+                + '</div>';
+            document.body.appendChild(ov);
+        }
+        document.getElementById('lc-extract-overlay-msg').textContent = msg;
+        ov.classList.add('lc-extract-overlay--visible');
+    }
+    function hideExtractOverlay() {
+        document.getElementById('lc-extract-overlay')?.classList.remove('lc-extract-overlay--visible');
+    }
+    const fileBase64 = file => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = () => reject(new Error('Failed to read file'));
+        reader.readAsDataURL(file);
+    });
+
     // ── Date helpers ──────────────────────────────────────────────────────────
 
     function fmtDate(iso) {
@@ -1358,12 +1384,17 @@ const LC = (() => {
             <div class="sd-top">${lcStepsHtml({ embedded: true }, s)}</div>
             <section class="ship-det-section sd-sec sd-sec--current">
                 ${lcHdHtml('6', { n: 6, title: LC_STEPS[6], stat: waiting,
-                    info: "JPS's bank opens the LC against our proforma invoice. Add it here with its number, then upload its PDF; steps 7–10 follow from it." }, false)}
-                <form class="lc2-new" id="lc2-new-form">
-                    <input class="lc-input lc-mono" id="lc2-new-number" type="text" placeholder="LC number, e.g. 320126011494" autocomplete="off">
-                    <button class="btn-primary btn-sm" type="submit">Add the LC</button>
+                    info: "JPS's bank opens the LC against our proforma invoice. Upload its PDF and the Hub reads the LC number and details, or add it by number and upload the PDF later; steps 7–10 follow from it." }, false)}
+                <div class="lc2-new">
+                    <button class="btn-primary btn-sm" id="lc2-upload-btn" type="button">Upload LC PDF</button>
+                    <input type="file" id="lc2-upload-input" accept=".pdf,application/pdf" hidden>
+                    <span class="sd-muted">or</span>
+                    <form class="lc2-new" id="lc2-new-form">
+                        <input class="lc-input lc-mono" id="lc2-new-number" type="text" placeholder="LC number, e.g. 320126011494" autocomplete="off">
+                        <button class="btn-secondary btn-sm" type="submit">Add by number</button>
+                    </form>
                     <span class="sd-muted" id="lc2-new-msg"></span>
-                </form>
+                </div>
                 ${unlinked.length ? `<h4 class="sd-sub">Or link one already in the Hub</h4><div class="sd-docs">${unlinked.map(l => `
                     <div class="sd-docrow">
                         <div class="sd-docrow-name"><strong class="lc-mono">${esc(l.lcNumber)}</strong><span class="sd-muted">${esc([(l.applicant || {}).name, l.amount ? fmtAmt(l.currency, l.amount) : '', l.issuedDate ? 'issued ' + dayLabel(l.issuedDate) : ''].filter(Boolean).join(' · '))}</span></div>
@@ -1398,6 +1429,54 @@ const LC = (() => {
             } catch (err) {
                 msg.textContent = '✗ ' + err.message;
                 btn.disabled = false;
+            }
+        });
+        // Upload the LC PDF: read it with AI, add the LC under the number it
+        // gives (or link the one already in the Hub), archive the PDF, then
+        // open the review so its details can be saved.
+        const upBtn = root.querySelector('#lc2-upload-btn'), upIn = root.querySelector('#lc2-upload-input');
+        upBtn.addEventListener('click', () => upIn.click());
+        upIn.addEventListener('change', async () => {
+            const file = upIn.files[0];
+            upIn.value = '';
+            if (!file) return;
+            const msg = root.querySelector('#lc2-new-msg');
+            msg.textContent = '';
+            if (!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) { msg.textContent = '✗ Choose a PDF'; return; }
+            upBtn.disabled = true;
+            try {
+                showExtractOverlay('Reading the LC…');
+                const base64 = await fileBase64(file);
+                const json = await apiFetch('/api/lc-extract', { method: 'POST', body: JSON.stringify({ data: base64, mediaType: 'application/pdf' }) });
+                const lcNumber = String((json.fields || {}).lcNumber || '').trim();
+                if (!lcNumber) throw new Error("Couldn't find the LC number in the PDF — type it in instead");
+                showExtractOverlay('Adding the LC…');
+                const res = await fetch('/api/lc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lcNumber, linkedShipmentId: ship.id, shipmentRef: shipRef }) });
+                const created = await res.json().catch(() => ({}));
+                let id = created.id;
+                if (res.status === 409) {
+                    const existing = await apiFetch('/api/lc/' + id);
+                    if (existing.linkedShipmentId && existing.linkedShipmentId !== ship.id) throw new Error(`LC ${lcNumber} is already linked to ${existing.shipmentRef || 'another shipment'}`);
+                    await apiFetch('/api/lc/' + id, { method: 'PATCH', body: JSON.stringify({ linkedShipmentId: ship.id, shipmentRef: shipRef }) });
+                } else if (!res.ok) throw new Error(created.error || 'Could not add the LC');
+                const lc = await apiFetch('/api/lc/' + id);
+                fetch('/api/lc-docs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        lcId: id, docType: 'letterOfCredit', docTitle: 'Letter of Credit',
+                        filename: lcStructuredFilename(lc, 'letterOfCredit', 'lc.pdf'),
+                        data: base64, driveFolderUrl: lc.driveFolderUrl || '',
+                        subfolder: lcShipmentFolder(lc), draft: false,
+                    }),
+                }).catch(err => console.error('[LC] source PDF archive failed', err));
+                hideExtractOverlay();
+                await reload();
+                showExtractReviewModal(json.fields, lc, id, reload);
+            } catch (err) {
+                hideExtractOverlay();
+                msg.textContent = '✗ ' + err.message;
+                upBtn.disabled = false;
             }
         });
         root.addEventListener('click', async e => {
@@ -2182,25 +2261,6 @@ const LC = (() => {
         const extractBtn   = container.querySelector('#lc-extract-btn');
         const extractInput = container.querySelector('#lc-extract-file-input');
         if (extractBtn && extractInput) {
-            function showExtractOverlay(msg) {
-                let ov = document.getElementById('lc-extract-overlay');
-                if (!ov) {
-                    ov = document.createElement('div');
-                    ov.id = 'lc-extract-overlay';
-                    ov.className = 'lc-extract-overlay';
-                    ov.innerHTML = '<div class="lc-extract-overlay-box">'
-                        + '<div class="lc-extract-overlay-spinner"></div>'
-                        + '<div class="lc-extract-overlay-msg" id="lc-extract-overlay-msg"></div>'
-                        + '</div>';
-                    document.body.appendChild(ov);
-                }
-                document.getElementById('lc-extract-overlay-msg').textContent = msg;
-                ov.classList.add('lc-extract-overlay--visible');
-            }
-            function hideExtractOverlay() {
-                document.getElementById('lc-extract-overlay')?.classList.remove('lc-extract-overlay--visible');
-            }
-
             extractBtn.addEventListener('click', () => extractInput.click());
             extractInput.addEventListener('change', async () => {
                 const file = extractInput.files[0];
@@ -2211,12 +2271,7 @@ const LC = (() => {
                 extractBtn.textContent = 'Reading…';
                 showExtractOverlay('Reading document…');
                 try {
-                    const base64 = await new Promise((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = () => resolve(reader.result.split(',')[1]);
-                        reader.onerror = () => reject(new Error('Failed to read file'));
-                        reader.readAsDataURL(file);
-                    });
+                    const base64 = await fileBase64(file);
                     extractBtn.textContent = 'Extracting…';
                     showExtractOverlay('Extracting fields with AI…');
                     const json = await apiFetch('/api/lc-extract', {

@@ -7121,6 +7121,7 @@ textarea.sd-input { resize: vertical; }
 .lc2 .lc-known-issues-card { border: 0; padding: 0; background: none; }
 .lc2-new { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.6rem; }
 .lc2-new .lc-input { width: 260px; max-width: 100%; font-size: 0.85rem; }
+.lc2-new .lc2-new { margin-top: 0; }
 .lc2-row .lc-upload-confirm { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.45rem 0.65rem; margin-top: 0.25rem; border-radius: 6px; }
 .lc2 .sd-docrow-act [data-tip]:hover::after, .lc2 .sd-top-right [data-tip]:hover::after { left: auto; right: 0; }
 .lc2-row .lc-upload-confirm .lc-upload-confirm-fname { flex: 0 1 auto; flex-basis: auto; font-weight: 600; }
