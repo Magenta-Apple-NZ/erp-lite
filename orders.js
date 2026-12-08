@@ -817,7 +817,9 @@ const Orders = (() => {
         if (tbody) tbody.innerHTML = '';
         const lines = Array.isArray(f.lines) ? f.lines : [];
         for (const l of lines) {
-            const item = matchCatalogItem(l.description, catalogItems);
+            // The server matched the line (customer code, SKU, description);
+            // fall back to the description here if it didn't.
+            const item = (l.sku && (catalogItems || []).find(i => i.id === l.sku)) || matchCatalogItem(l.description, catalogItems);
             addLineItem(catalogItems, {
                 sku: item ? item.id : '',
                 description: item ? item.name : (l.description || ''),

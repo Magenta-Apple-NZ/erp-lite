@@ -80,6 +80,9 @@ function parseItemsCsv(csv) {
     // Explicit product classification (independent of the SKU heuristics).
     const typeCol  = [col('type'), col('product type')].find(i => i >= 0) ?? -1;
     const sizeCol  = [col('size'), col('product size')].find(i => i >= 0) ?? -1;
+    // Optional: the codes customers use for this item on their POs
+    // (comma-separated), for codes the PO reader can't work out itself.
+    const codesCol = [col('customer codes'), col('customer code')].find(i => i >= 0) ?? -1;
 
     return rows.slice(1)
         .filter(r => r.length && ((idCol >= 0 && r[idCol]) || (nameCol >= 0 && r[nameCol])))
@@ -97,6 +100,8 @@ function parseItemsCsv(csv) {
             if (type) item.type = type;
             const size = sizeCol >= 0 ? normSize(r[sizeCol]) : null;
             if (size) item.size = size;
+            const codes = codesCol >= 0 ? String(r[codesCol] || '').split(/[,;]/).map(s => s.trim()).filter(Boolean) : [];
+            if (codes.length) item.customerCodes = codes;
             const t1 = t1Col >= 0 ? num(r[t1Col]) : null;
             const t2 = t2Col >= 0 ? num(r[t2Col]) : null;
             const t3 = t3Col >= 0 ? num(r[t3Col]) : null;

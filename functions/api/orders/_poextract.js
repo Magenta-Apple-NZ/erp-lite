@@ -66,9 +66,46 @@ export async function extractPo(env, base64, mediaType = 'application/pdf') {
     return JSON.parse(json[0]);
 }
 
+// A customer's item code read as product + size + type, whatever the order
+// or punctuation: PT-10-b, PT10b, PT01b, PT-b-1b → Prime Ties bundled;
+// et-b-10 → eco Ties. Null when it isn't one of ours.
+export function parseProductCode(code) {
+    const c = String(code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const m = c.match(/^(pt|et)([a-z0-9]+)$/);
+    if (!m) return null;
+    const digits = m[2].match(/\d+/g) || [];
+    if (digits.length !== 1) return null;
+    const size = Number(digits[0]) === 10 ? 'tenKg' : Number(digits[0]) === 1 ? 'oneKg' : null;
+    const letters = m[2].replace(/\d+/g, '');
+    if (!size || !/^[bl]+$/.test(letters) || new Set(letters).size !== 1) return null;
+    const type = m[1] === 'et' ? (letters[0] === 'b' ? 'ecoTies' : null) : letters[0] === 'b' ? 'bundles' : 'loose';
+    return type ? { type, size } : null;
+}
+
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// A PO line → a catalogue item, trying in turn: the customer's code as listed
+// on the item (the sheet's Customer codes column), the code being one of our
+// SKUs, the code read as product + size + type, the exact item name, then the
+// type and size in the description's words. { item, how } or null.
+export function matchPoLine(line, items) {
+    if (!Array.isArray(items) || !items.length) return null;
+    const code = norm(line && line.customerSku);
+    if (code) {
+        let item = items.find(i => (i.customerCodes || []).some(c => norm(c) === code));
+        if (item) return { item, how: 'customer code' };
+        item = items.find(i => norm(i.id) === code);
+        if (item) return { item, how: 'SKU' };
+        const p = parseProductCode(line.customerSku);
+        item = p && items.find(i => i.type === p.type && i.size === p.size);
+        if (item) return { item, how: 'code' };
+    }
+    const item = matchCatalogItem(line && line.description, items);
+    return item ? { item, how: 'description' } : null;
+}
+
 // A PO line's description → a catalogue item: an exact name match, else the
-// product type and size read from the words (same rule as the New Order
-// form's import). items: the catalogue as an array.
+// product type and size read from the words. items: the catalogue as an array.
 export function matchCatalogItem(desc, items) {
     const d = String(desc || '').toLowerCase();
     if (!d || !Array.isArray(items)) return null;
@@ -85,7 +122,7 @@ export function matchCatalogItem(desc, items) {
 // the order shows what needs sorting. A missing price takes the list price.
 export function poToInbound(f, items, source) {
     const lines = (Array.isArray(f.lines) ? f.lines : []).map(l => {
-        const item = matchCatalogItem(l.description, items);
+        const item = matchPoLine(l, items)?.item || null;
         const price = l.unitPrice != null && l.unitPrice !== '' ? Number(l.unitPrice) : (item && item.defaultPrice != null ? Number(item.defaultPrice) : 0);
         return {
             sku: item ? item.id : '',

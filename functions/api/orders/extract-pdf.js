@@ -6,13 +6,21 @@
 // shared with hands-free intake (inbound-pdf.js). Needs ANTHROPIC_API_KEY.
 
 import { jsonResponse, errResponse } from '../_xero.js';
-import { extractPo } from './_poextract.js';
+import { extractPo, matchPoLine } from './_poextract.js';
+import { loadItemsMap } from '../catalog/items.js';
 
 export async function onRequestPost({ env, request }) {
     try {
         const body = await request.json();
         if (!body?.data) return errResponse('No file data in request body', 400);
         const fields = await extractPo(env, body.data, body.mediaType || 'application/pdf');
+        // Each line carries the SKU it matches (matchPoLine), so the form and
+        // hands-free intake match the same way.
+        const items = [...(await loadItemsMap(env).catch(() => new Map())).values()];
+        for (const l of Array.isArray(fields.lines) ? fields.lines : []) {
+            const m = matchPoLine(l, items);
+            if (m) { l.sku = m.item.id; l.matchedBy = m.how; }
+        }
         return jsonResponse({ ok: true, fields });
     } catch (e) {
         return errResponse(e.message || String(e), 500);
