@@ -1,6 +1,6 @@
 // GET /api/xero/callback — Xero redirects here after user authorises
 
-import { validateOAuthState, saveTokens } from '../_xero.js';
+import { validateOAuthState, saveTokens, xeroTokenRequest, xeroErrorText, XERO_UA } from '../_xero.js';
 
 export async function onRequestGet({ env, request }) {
     const url = new URL(request.url);
@@ -23,28 +23,24 @@ export async function onRequestGet({ env, request }) {
     }
 
     // Exchange code for tokens
-    const tokenResp = await fetch('https://identity.xero.com/connect/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-            grant_type: 'authorization_code',
-            code,
-            redirect_uri: 'https://hub.primetie.co.nz/api/xero/callback',
-            client_id: env.XERO_CLIENT_ID,
-            client_secret: env.XERO_CLIENT_SECRET,
-        }),
+    const tokenResp = await xeroTokenRequest({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: 'https://hub.primetie.co.nz/api/xero/callback',
+        client_id: env.XERO_CLIENT_ID,
+        client_secret: env.XERO_CLIENT_SECRET,
     });
 
     if (!tokenResp.ok) {
         const msg = await tokenResp.text();
-        return htmlRedirect(base + '?xero_error=' + encodeURIComponent('token_exchange: ' + msg));
+        return htmlRedirect(base + '?xero_error=' + encodeURIComponent('token_exchange: ' + xeroErrorText(msg)));
     }
 
     const tokenData = await tokenResp.json();
 
     // Get the tenant (organisation) ID
     const connectionsResp = await fetch('https://api.xero.com/connections', {
-        headers: { 'Authorization': 'Bearer ' + tokenData.access_token },
+        headers: { 'Authorization': 'Bearer ' + tokenData.access_token, 'User-Agent': XERO_UA },
     });
 
     if (!connectionsResp.ok) {

@@ -19,6 +19,33 @@ export const XERO_SCOPES = [
     { scope: 'offline_access',                        purpose: 'Stay connected between visits' },
 ];
 
+// Every request to Xero names the Hub. Without a User-Agent, the bot filter
+// in front of identity.xero.com can refuse calls from Cloudflare's servers
+// with an "Access Denied" HTML page.
+export const XERO_UA = 'EnvirowareBusinessHub/1.0 (+https://hub.primetie.co.nz)';
+
+// POST to Xero's token endpoint (code exchange or refresh).
+export function xeroTokenRequest(params) {
+    return fetch('https://identity.xero.com/connect/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', 'User-Agent': XERO_UA },
+        body: new URLSearchParams(params),
+    });
+}
+
+// A Xero error body in one readable line: the edge's "Access Denied" HTML
+// page becomes a sentence with its reference; JSON and text pass through.
+export function xeroErrorText(body) {
+    const s = String(body || '');
+    if (/<html|<body/i.test(s)) {
+        const ref = (s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).match(/Reference\s*#?\s*([\w.]+)/i) || [])[1];
+        return /access denied/i.test(s)
+            ? `Xero's network refused the request (Access Denied${ref ? ', reference ' + ref : ''})`
+            : 'Xero returned an error page';
+    }
+    return s.slice(0, 300);
+}
+
 export async function getValidToken(env) {
     const stored = await env.XERO_KV.get(TOKEN_KEY, { type: 'json' });
     if (!stored) {
@@ -30,15 +57,11 @@ export async function getValidToken(env) {
     }
 
     // Access token expired — refresh it
-    const resp = await fetch('https://identity.xero.com/connect/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-            grant_type: 'refresh_token',
-            refresh_token: stored.refreshToken,
-            client_id: env.XERO_CLIENT_ID,
-            client_secret: env.XERO_CLIENT_SECRET,
-        }),
+    const resp = await xeroTokenRequest({
+        grant_type: 'refresh_token',
+        refresh_token: stored.refreshToken,
+        client_id: env.XERO_CLIENT_ID,
+        client_secret: env.XERO_CLIENT_SECRET,
     });
 
     if (!resp.ok) {
@@ -54,7 +77,7 @@ export async function getValidToken(env) {
         throw new XeroAuthError(
             /invalid_grant|consumed|expired/i.test(body)
                 ? 'Xero session expired — reconnect Xero at /api/xero/auth'
-                : 'Token refresh failed: ' + body
+                : 'Token refresh failed: ' + xeroErrorText(body)
         );
     }
 
@@ -100,6 +123,7 @@ export function xeroHeaders(token) {
         'Xero-tenant-id': token.tenantId,
         'Accept': 'application/json',
         'Content-Type': 'application/json',
+        'User-Agent': XERO_UA,
     };
 }
 

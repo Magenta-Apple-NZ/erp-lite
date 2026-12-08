@@ -8,7 +8,7 @@
 // status: ok (working) · warn (working, needs a look) · error (broken) · off (not set up).
 // Never returns a secret: only whether one is set, and non-secret names/addresses.
 
-import { getValidToken, XERO_SCOPES } from './_xero.js';
+import { getValidToken, XERO_SCOPES, XERO_UA } from './_xero.js';
 import { serviceAccountInfo, getGdriveToken } from './_gdrive.js';
 import { fetchGcalEvents } from './calendar/_gcal.js';
 import { loadItemsMap } from './catalog/items.js';
@@ -96,7 +96,7 @@ async function checkXero(env) {
     const claims = jwtClaims(token.accessToken);
     const report = scopeReport(claims ? (claims.scope ?? []) : null);
 
-    const res = await fetch('https://api.xero.com/connections', { headers: { Authorization: 'Bearer ' + token.accessToken } });
+    const res = await fetch('https://api.xero.com/connections', { headers: { Authorization: 'Bearer ' + token.accessToken, 'User-Agent': XERO_UA } });
     if (res.status === 401 || res.status === 403) {
         return { ...base, status: 'error', summary: 'Xero refused the saved connection — reconnect', details: [],
             permissions: report.list, actions: [{ label: 'Reconnect Xero', href, primary: true }] };
