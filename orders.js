@@ -112,7 +112,10 @@ const Orders = (() => {
         }
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({ error: resp.statusText }));
-            throw new Error(err.error || resp.statusText);
+            const e = new Error(err.error || resp.statusText);
+            e.status = resp.status;
+            e.data = err;
+            throw e;
         }
         try {
             return await resp.json();
@@ -2165,6 +2168,37 @@ const Orders = (() => {
     // Modal for "Link to Xero Invoice" — replaces the older two-prompt() flow.
     // Returns a Promise that resolves to { invoiceId, invoiceNumber } on Link
     // or null on Cancel/Esc/click-outside.
+    // The order's invoice number is already in Xero: show which invoice holds
+    // it, then link this order to it (same sale) or send under the next free
+    // number. Resolves { link: true }, { number } or null.
+    function openXeroClashModal(c, suggest) {
+        return new Promise(resolve => {
+            const money = n => (c.currency && c.currency !== 'NZD' ? c.currency + ' ' : '$') + Number(n || 0).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const status = { AUTHORISED: 'Awaiting payment', PAID: 'Paid', DRAFT: 'Draft', SUBMITTED: 'Awaiting approval', VOIDED: 'Voided' }[c.status] || c.status;
+            const overlay = document.createElement('div');
+            overlay.className = 'modal-overlay';
+            overlay.innerHTML = `
+                <div class="modal-box xc-box">
+                    <h3 class="modal-title">${escHtml(c.invoiceNumber)} is already in Xero</h3>
+                    <p class="xc-inv"><a href="https://go.xero.com/AccountsReceivable/View.aspx?InvoiceID=${encodeURIComponent(c.invoiceId)}" target="_blank" rel="noopener"><strong>${escHtml(c.invoiceNumber)}</strong> ↗</a>
+                        · ${escHtml(c.contact || 'Unknown contact')} · ${escHtml(money(c.total))} · ${escHtml(fmtDate(c.date))} · ${escHtml(status)}${c.reference ? ` · ref ${escHtml(c.reference)}` : ''}</p>
+                    <div class="modal-actions">
+                        <button class="btn-primary" id="xc-link">Link to ${escHtml(c.invoiceNumber)}</button>
+                        ${suggest ? `<button class="btn-secondary" id="xc-new">Send as ${escHtml(suggest)}</button>` : ''}
+                        <button class="btn-secondary" id="xc-cancel">Cancel</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(overlay);
+            const close = v => { document.removeEventListener('keydown', onKey); overlay.remove(); resolve(v); };
+            const onKey = e => { if (e.key === 'Escape') close(null); };
+            overlay.querySelector('#xc-link').addEventListener('click', () => close({ link: true }));
+            overlay.querySelector('#xc-new')?.addEventListener('click', () => close({ number: suggest }));
+            overlay.querySelector('#xc-cancel').addEventListener('click', () => close(null));
+            overlay.addEventListener('click', e => { if (e.target === overlay) close(null); });
+            document.addEventListener('keydown', onKey);
+        });
+    }
+
     function openLinkXeroModal({ invoiceId = '', invoiceNumber = '' } = {}) {
         return new Promise(resolve => {
             const overlay = document.createElement('div');
@@ -3230,10 +3264,11 @@ const Orders = (() => {
         // Link to an existing Xero invoice (manual reconciliation). Same flow
         // for both the overflow menu item and, when the order was created
         // externally in Xero, the primary action button.
-        async function runLinkXero() {
+        async function runLinkXero(prefill) {
+            const pre = prefill && prefill.invoiceId ? prefill : null;
             const result = await openLinkXeroModal({
-                invoiceId: order.xeroInvoiceId || '',
-                invoiceNumber: order.xeroInvoiceNumber || '',
+                invoiceId: pre ? pre.invoiceId : order.xeroInvoiceId || '',
+                invoiceNumber: pre ? pre.invoiceNumber : order.xeroInvoiceNumber || '',
             });
             if (!result) return;
             const { invoiceId, invoiceNumber } = result;
@@ -3265,8 +3300,8 @@ const Orders = (() => {
                 showErrorBanner('Link failed: ' + e.message);
             }
         }
-        document.getElementById('link-xero-btn')?.addEventListener('click', runLinkXero);
-        document.getElementById('link-xero-primary-btn')?.addEventListener('click', runLinkXero);
+        document.getElementById('link-xero-btn')?.addEventListener('click', () => runLinkXero());
+        document.getElementById('link-xero-primary-btn')?.addEventListener('click', () => runLinkXero());
 
 
         // Delete order
@@ -3336,9 +3371,9 @@ const Orders = (() => {
         // Andrew's finished pushing the invoice. The whole flow is:
         //   Entered → Sent to Xero → Printed at Depot → Complete.
         // Wired to both the action-bar button and the prominent banner.
-        async function pushToXero(btn) {
+        async function pushToXero(btn, { invoiceNumber = null, freightOk = false } = {}) {
             // Guard against invoicing without freight — the common PGG case.
-            if (orderMissingFreight(order)) {
+            if (!freightOk && orderMissingFreight(order)) {
                 const ok = confirm(
                     'No freight line on this order.\n\n' +
                     'It will be invoiced to Xero WITHOUT freight (common on PGG orders received via the portal).\n\n' +
@@ -3352,7 +3387,7 @@ const Orders = (() => {
                 const result = await api('/api/xero/push', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ orderId }),
+                    body: JSON.stringify(invoiceNumber ? { orderId, invoiceNumber } : { orderId }),
                 });
                 // Only advance status when the order hasn't already moved past
                 // this stage — a late push (dispatched before Xero) must not
@@ -3418,6 +3453,13 @@ const Orders = (() => {
                     }
                 }
             } catch (e) {
+                if (e.status === 409 && e.data && e.data.conflict) {
+                    if (btn) { btn.disabled = false; btn.textContent = 'Send to Xero'; }
+                    const pick = await openXeroClashModal(e.data.conflict, e.data.suggest);
+                    if (pick && pick.link) runLinkXero(e.data.conflict);
+                    else if (pick && pick.number) pushToXero(btn, { invoiceNumber: pick.number, freightOk: true });
+                    return;
+                }
                 console.error('Xero push failed:', e);
                 const msg = e.message || 'Unknown error — check browser console';
                 showErrorBanner('Xero push failed: ' + msg);

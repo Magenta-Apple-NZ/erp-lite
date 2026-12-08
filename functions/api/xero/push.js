@@ -5,7 +5,7 @@
 // up with the Hub's operational flow (Entered → Sent to Xero → Printed →
 // Complete). Use the Xero UI to void if a push happened in error.
 
-import { getValidToken, xeroHeaders, jsonResponse, errResponse, XeroAuthError } from '../_xero.js';
+import { getValidToken, xeroHeaders, xeroErrorText, jsonResponse, errResponse, XeroAuthError } from '../_xero.js';
 import { syncSalesHistory } from '../sales-history/_writer.js';
 import { nzToday } from '../_dates.js';
 import { appendEvent } from '../orders/_events.js';
@@ -36,9 +36,26 @@ function dueDateFor(customerName, invoiceDateStr) {
     return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+// The Xero invoices (sales, not deleted) holding any of these numbers.
+async function invoicesNumbered(token, numbers) {
+    const url = 'https://api.xero.com/api.xro/2.0/Invoices?InvoiceNumbers=' + encodeURIComponent(numbers.join(','))
+        + '&Statuses=DRAFT,SUBMITTED,AUTHORISED,PAID,VOIDED&summaryOnly=true';
+    const resp = await fetch(url, { headers: xeroHeaders(token) });
+    if (!resp.ok) throw new Error('Could not check Xero for ' + numbers[0] + ': ' + xeroErrorText(await resp.text()));
+    const data = await resp.json();
+    return (data.Invoices || []).filter(i => i.Type === 'ACCREC' && i.InvoiceNumber);
+}
+// Xero dates arrive as "2026-12-03T00:00:00" or "/Date(1796256000000+0000)/".
+function xeroDate(v) {
+    const s = String(v || '');
+    const ms = s.match(/\/Date\((\d+)/);
+    if (ms) return new Date(Number(ms[1])).toISOString().slice(0, 10);
+    return s.slice(0, 10);
+}
+
 export async function onRequestPost({ env, request }) {
     try {
-        const { orderId } = await request.json();
+        const { orderId, invoiceNumber: asked } = await request.json();
         if (!orderId) return errResponse('orderId is required', 400);
 
         const order = await env.ORDERS_KV.get('order:' + orderId, { type: 'json' });
@@ -146,8 +163,28 @@ export async function onRequestPost({ env, request }) {
         const now = new Date();
         const today = nzToday(); // NZ calendar date — UTC would be yesterday at NZ evening
 
-        // Derive Xero invoice number: PKS-1021 → INV-1021 (also handles legacy ORD- prefix)
-        const invoiceNumber = order.id.replace(/^(?:PKS|ORD)-/, 'INV-');
+        // Derive Xero invoice number: PKS-1021 → INV-1021 (also handles legacy ORD- prefix).
+        // The person may pick another (INV-1021-2) after a clash.
+        const derived = order.id.replace(/^(?:PKS|ORD)-/, 'INV-');
+        if (asked != null && !/^INV-[A-Z0-9-]{1,24}$/i.test(String(asked))) return errResponse('Invoice number must look like INV-1021-2', 400);
+        const invoiceNumber = asked ? String(asked).toUpperCase() : derived;
+
+        // Never create a second invoice under a number Xero already holds:
+        // say which invoice has it and offer the next free suffix.
+        const clash = await invoicesNumbered(token, [invoiceNumber]);
+        if (clash.length) {
+            const c = clash[0];
+            const tries = Array.from({ length: 8 }, (_, i) => `${derived}-${i + 2}`);
+            const taken = new Set((await invoicesNumbered(token, tries)).map(x => x.InvoiceNumber.toUpperCase()));
+            return jsonResponse({
+                error: `${invoiceNumber} is already in Xero`,
+                conflict: {
+                    invoiceId: c.InvoiceID, invoiceNumber: c.InvoiceNumber, contact: c.Contact?.Name || '',
+                    total: c.Total, currency: c.CurrencyCode || 'NZD', date: xeroDate(c.DateString || c.Date), status: c.Status, reference: c.Reference || '',
+                },
+                suggest: tries.find(n => !taken.has(n)) || null,
+            }, 409);
+        }
 
         // AUTHORISED invoices require an explicit DueDate. Per-customer terms:
         //   Farmlands       → 26th of following month
@@ -191,7 +228,7 @@ export async function onRequestPost({ env, request }) {
 
         if (!resp.ok) {
             const body = await resp.text();
-            return errResponse('Xero API error: ' + body, resp.status);
+            return errResponse('Xero API error: ' + xeroErrorText(body), resp.status);
         }
 
         const data = await resp.json();

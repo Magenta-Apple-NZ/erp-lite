@@ -7266,3 +7266,9 @@ textarea.sd-input { resize: vertical; }
     .dbx-ch .dbx-seg { order: 3; }
     .dbx-tl-name { font-size: 12px; }
 }
+
+/* Xero invoice-number clash (orders.js openXeroClashModal) */
+.xc-box { max-width: 540px; }
+.xc-box .modal-actions button { white-space: nowrap; }
+.xc-inv { margin: 0 0 1rem; font-size: 0.9rem; line-height: 1.5; color: #475569; }
+.xc-inv a { color: #2563eb; text-decoration: none; }
