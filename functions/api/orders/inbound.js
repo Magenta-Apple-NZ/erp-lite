@@ -81,6 +81,7 @@ export async function onRequestPost({ env, request }) {
             shipTo,
             lines,
             packingNotes:     body.packingNotes || body.packing_notes || body.notes || '',
+            fulfilmentMethod: body.fulfilmentMethod === 'pickup' ? 'pickup' : 'courier',
             xeroInvoiceId:    null,
             xeroInvoiceNumber: null,
             xeroSourced:      body.xeroSourced === true || body.xero_sourced === true,
