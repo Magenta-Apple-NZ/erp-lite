@@ -970,11 +970,16 @@ const Orders = (() => {
                 <h2 class="form-section-title">Reference</h2>
                 <div class="form-row">
                     <div class="form-field" style="flex:1">
-                        <label>Order Number <span class="form-hint">optional — leave blank to auto-assign</span></label>
+                        ${defaults.id ? '<label>Order Number</label>' : `<label>Order Number</label>
+                        <div class="onum-seg" role="radiogroup" aria-label="How this order is numbered">
+                            <button type="button" class="on" data-onum="auto" role="radio" aria-checked="true">Automatic</button>
+                            <button type="button" data-onum="manual" role="radio" aria-checked="false">Manual</button>
+                            <button type="button" data-onum="xero" role="radio" aria-checked="false">From Xero</button>
+                        </div>`}
                         <div class="order-num-wrap">
                             <span class="order-num-prefix">PKS-</span>
-                            <input type="text" id="order-number" placeholder="e.g. 1021" pattern="[0-9]*" inputmode="numeric"
-                                value="${escHtml(numericId)}"${defaults.id ? ' readonly style="background:#f8fafc;color:#64748b"' : ''}>
+                            <input type="text" id="order-number" placeholder="${defaults.id ? '' : '…'}" pattern="[0-9]*" inputmode="numeric"
+                                value="${escHtml(numericId)}"${defaults.id ? ' readonly style="background:#f8fafc;color:#64748b"' : ' readonly'}>
                         </div>
                         <span class="form-hint xero-only" style="display:block;margin-top:4px">Xero invoice: INV-<span id="order-num-preview">${numericId || '…'}</span></span>
                     </div>
@@ -983,12 +988,12 @@ const Orders = (() => {
                         <input type="text" id="po-number" placeholder="e.g. PO-12345" value="${escHtml(defaults.poNumber || '')}">
                     </div>
                 </div>
-                <div class="form-row">
+                ${defaults.id ? `<div class="form-row">
                     <label class="form-checkbox-row">
                         <input type="checkbox" id="xero-sourced"${defaults.xeroSourced ? ' checked' : ''}>
                         <span>Don't push to Xero — invoice was created in Xero, I'll link it manually</span>
                     </label>
-                </div>
+                </div>` : '<input type="checkbox" id="xero-sourced" hidden>'}
             </section>
 
             <!-- Line Items -->
@@ -1042,16 +1047,49 @@ const Orders = (() => {
     }
 
     // ── Wire form interactions (shared by new + edit) ──
+    // New orders pick how they're numbered — the first digit says where the
+    // number came from: Automatic 0-series (the Hub's counter), Manual
+    // 1-series (from 1050), From Xero 2-series (an invoice made in Xero, which
+    // is linked rather than pushed). See functions/api/orders/_numbers.js.
+    function wireOrderNumbering() {
+        const seg = document.querySelector('.onum-seg');
+        const input = document.getElementById('order-number');
+        const xeroBox = document.getElementById('xero-sourced');
+        if (!seg || !input) return;
+        const next = { auto: '', manual: '' };
+        const typed = { manual: '', xero: '' };
+        let mode = 'auto';
+        const digits = id => String(id || '').replace(/^PKS-/, '');
+        const show = m => {
+            if (mode !== 'auto') typed[mode] = input.value.trim();
+            mode = m;
+            seg.querySelectorAll('button').forEach(b => { const on = b.dataset.onum === m; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+            input.readOnly = m === 'auto';
+            input.value = m === 'auto' ? next.auto : m === 'manual' ? (typed.manual || next.manual) : typed.xero;
+            input.placeholder = m === 'xero' ? '2001' : '…';
+            if (xeroBox) xeroBox.checked = m === 'xero';
+            const preview = document.getElementById('order-num-preview');
+            if (preview) preview.textContent = input.value || '…';
+            if (m !== 'auto') input.focus();
+        };
+        seg.addEventListener('click', e => { const b = e.target.closest('button[data-onum]'); if (b && b.dataset.onum !== mode) show(b.dataset.onum); });
+        api('/api/orders/next-number').then(n => {
+            next.auto = digits(n.auto); next.manual = digits(n.manual);
+            if (mode === 'auto' || (mode === 'manual' && !typed.manual && !input.value)) show(mode);
+        }).catch(() => {});
+    }
+
     function wireOrderForm({ customers, catalogStores, catalogItems, defaults = {} }) {
         wireCustomerSection(customers);
         _formCatalogItems = catalogItems || [];
         if (catalogStores.length) wireStoreSearch(catalogStores);
 
-        // Live preview: ORD-1021 → INV-1021
+        // Live preview: PKS-1050 → INV-1050
         document.getElementById('order-number')?.addEventListener('input', e => {
             const preview = document.getElementById('order-num-preview');
             if (preview) preview.textContent = e.target.value.trim() || '…';
         });
+        wireOrderNumbering();
 
         lineCount = 0;
         // Pre-populate existing lines or add a blank one
@@ -1601,7 +1639,8 @@ const Orders = (() => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     customer,
-                    orderNumber: document.getElementById('order-number')?.value.trim() || '',
+                    // Automatic leaves the number to the server's counter.
+                    orderNumber: document.querySelector('.onum-seg button.on')?.dataset.onum === 'auto' ? '' : document.getElementById('order-number')?.value.trim() || '',
                     poNumber: document.getElementById('po-number').value.trim(),
                     shipTo: shipToFromForm(),
                     fulfilmentMethod: document.getElementById('fulfilment-method')?.value || 'courier',

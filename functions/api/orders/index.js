@@ -4,6 +4,7 @@
 import { jsonResponse, errResponse } from '../_xero.js';
 import { syncSalesHistory } from '../sales-history/_writer.js';
 import { appendEvent } from './_events.js';
+import { checkOrderNumber, nextAutoId } from './_numbers.js';
 
 export async function onRequestGet({ env }) {
     try {
@@ -44,17 +45,21 @@ export async function onRequestPost({ env, request }) {
             }
         }
 
-        // Allow explicit numeric override (e.g. retrospective Xero reconciliation)
+        // Numbering (_numbers.js): blank = the next automatic 0-series
+        // number; typed = the 1-series; made in Xero = Xero's 2-series.
         let id;
-        const numOverride = body.orderNumber ? String(body.orderNumber).trim().replace(/^PKS-/i, '') : '';
-        if (numOverride && /^\d+$/.test(numOverride)) {
+        const numOverride = body.orderNumber ? String(body.orderNumber).trim().replace(/^(?:PKS|INV)-/i, '') : '';
+        if (numOverride && !/^\d+$/.test(numOverride)) return errResponse('Order number must be digits, e.g. 1050', 400);
+        if (numOverride) {
+            const bad = checkOrderNumber(Number(numOverride), body.xeroSourced === true);
+            if (bad) return errResponse(bad, 400);
             id = `PKS-${numOverride.padStart(4, '0')}`;
             const conflict = await env.ORDERS_KV.get('order:' + id);
             if (conflict) return errResponse(`Order ${id} already exists`, 409);
+        } else if (body.xeroSourced === true) {
+            return errResponse('Enter the number Xero gave the invoice (2000–2999)', 400);
         } else {
-            const counter = parseInt(await env.ORDERS_KV.get('order_counter') || '0') + 1;
-            await env.ORDERS_KV.put('order_counter', String(counter));
-            id = `PKS-${String(counter).padStart(4, '0')}`;
+            id = await nextAutoId(env);
         }
 
         const order = {

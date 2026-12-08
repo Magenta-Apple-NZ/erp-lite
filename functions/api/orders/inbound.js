@@ -5,6 +5,7 @@
 
 import { jsonResponse, errResponse } from '../_xero.js';
 import { appendEvent } from './_events.js';
+import { nextAutoId } from './_numbers.js';
 import { syncSalesHistory } from '../sales-history/_writer.js';
 import { computeAutoFreightLines } from '../_freight.js';
 
@@ -64,9 +65,7 @@ export async function onRequestPost({ env, request }) {
 
         if (!lines.length) return errResponse('no valid line items', 400);
 
-        const counter = parseInt(await env.ORDERS_KV.get('order_counter') || '0') + 1;
-        await env.ORDERS_KV.put('order_counter', String(counter));
-        const id = `PKS-${String(counter).padStart(4, '0')}`;
+        const id = await nextAutoId(env);
 
         const order = {
             id,

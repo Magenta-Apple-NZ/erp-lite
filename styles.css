@@ -2038,6 +2038,11 @@ a.xero-inv-linked:hover { background: #d1fae5; border-color: #6ee7b7; }
     flex: 1;
     min-width: 0;
 }
+/* How a new order is numbered: Automatic (0-series) · Manual (1-series) · From Xero (2-series) */
+.onum-seg { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 0.4rem; border-radius: 8px; background: #f1f5f9; }
+.onum-seg button { border: 0; background: none; font: inherit; font-size: 0.8rem; font-weight: 600; color: #475569; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+.onum-seg button.on { background: #fff; color: #1d4ed8; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+.order-num-wrap input[readonly] { background: #f8fafc; color: #64748b; }
 
 /* ── Customer preset radio buttons ── */
 .customer-presets {
