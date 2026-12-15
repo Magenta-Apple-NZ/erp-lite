@@ -95,6 +95,18 @@ export async function onRequestPost({ env, request }) {
         if (body.startingKg    !== undefined) existing.startingKg    = body.startingKg;
         if (body.stocktakeDate !== undefined) existing.stocktakeDate = body.stocktakeDate;
         if (body.monthlyAvg    !== undefined) existing.monthlyAvg    = body.monthlyAvg;
+        // Month figures, merged: { 'YYYY-MM': kg } sets a month, null clears it.
+        if (body.monthOverrides !== undefined) {
+            const next = { ...(existing.monthOverrides || {}) };
+            for (const [ym, v] of Object.entries(body.monthOverrides || {})) {
+                if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return errResponse('Month must be YYYY-MM: ' + ym, 400);
+                if (v === null || v === '') { delete next[ym]; continue; }
+                const kg = Number(v);
+                if (!Number.isFinite(kg) || kg < 0) return errResponse(`Forecast for ${ym} must be 0 or more kg`, 400);
+                next[ym] = Math.round(kg * 100) / 100;
+            }
+            existing.monthOverrides = next;
+        }
         if (body.shipments     !== undefined) existing.shipments     = body.shipments.map(s => { const { inCount, ...rest } = s || {}; return rest; });
         if (body.stageDefaults !== undefined) existing.stageDefaults = body.stageDefaults;
         if (body.lineDefaults  !== undefined) existing.lineDefaults  = body.lineDefaults;  // default cost lines for new shipments

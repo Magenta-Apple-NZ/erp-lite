@@ -7277,3 +7277,13 @@ textarea.sd-input { resize: vertical; }
 .xc-box .modal-actions button { white-space: nowrap; }
 .xc-inv { margin: 0 0 1rem; font-size: 0.9rem; line-height: 1.5; color: #475569; }
 .xc-inv a { color: #2563eb; text-decoration: none; }
+
+/* Monthly Forecast: a month's forecast, set by hand on click (warehouse.js) */
+.imp-fcst-export { margin-left: auto; }
+.imp-fcst-cell { white-space: nowrap; }
+.imp-fcst-edit { padding: 0; border: 0; border-bottom: 1px dashed #cbd5e1; background: none; font: inherit; color: inherit; cursor: pointer; }
+.imp-fcst-edit:hover { color: #1d4ed8; border-bottom-color: #1d4ed8; }
+.imp-fcst-cell--set .imp-fcst-edit { color: #1d4ed8; font-weight: 700; border-bottom-style: solid; border-bottom-color: #93c5fd; }
+.imp-fcst-clear { margin-left: 4px; padding: 0 2px; border: 0; background: none; color: #94a3b8; font-size: 0.95rem; line-height: 1; cursor: pointer; }
+.imp-fcst-clear:hover { color: #b91c1c; }
+.imp-fcst-input { width: 6.5rem; padding: 2px 6px; border: 1px solid #93c5fd; border-radius: 4px; font: inherit; text-align: right; }

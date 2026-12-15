@@ -624,6 +624,16 @@ export function stockAnchor(world, today) {
 // on hand is walked month by month to find when it runs out and, less lead
 // time + safety days, when it must be ordered.
 export const SCENARIOS = { avg: 1, good: 1.1, great: 1.2 };
+
+// The forecast kg for one month and scenario. A figure set for that month
+// (Imports → Monthly Forecast; import:forecast.monthOverrides) is used as-is
+// in every scenario — it's a known deviation, not a trend to scale. Every
+// other month is the seasonal average × the scenario multiplier.
+export function monthForecastKg(ym, avg, monthOverrides, mult = 1) {
+    const o = monthOverrides && monthOverrides[ym];
+    if (o != null && o !== '' && Number.isFinite(Number(o))) return Number(o);
+    return (Number(avg[Number(String(ym).slice(5, 7)) - 1]) || 0) * mult;
+}
 export const FORECAST_MONTHLY_AVG_DEFAULT = [2000, 750, 1000, 2000, 3000, 5500, 7000, 5000, 1000, 200, 50, 400];
 const pad2 = n => String(n).padStart(2, '0');
 const daysInMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate(); // m is 1-based
@@ -658,7 +668,7 @@ export function salesMix(rows, from, to) {
              source: kgWithSplit > 0 ? 'sales-history' : 'assumed-10kg-bundled' };
 }
 
-export function consumablesForecast(world, { monthlyAvg, today, months = 12, mixDays = 365 } = {}) {
+export function consumablesForecast(world, { monthlyAvg, monthOverrides, today, months = 12, mixDays = 365 } = {}) {
     const s = { ...DEFAULT_SETTINGS, ...(world.settings || {}) };
     const levels = computeLevels(world, today);
     if (levels.beforeEpoch) return { beforeEpoch: true, stockEpoch: s.stockEpoch, asOf: today };
@@ -693,7 +703,8 @@ export function consumablesForecast(world, { monthlyAvg, today, months = 12, mix
         const idx = (tm - 1 + i), y = ty + Math.floor(idx / 12), m = (idx % 12) + 1;
         const dim = daysInMonth(y, m);
         const startDay = i === 0 ? td : 1;
-        list.push({ ym: `${y}-${pad2(m)}`, y, m, dim, startDay, fraction: (dim - startDay + 1) / dim, kgAvg: avg[m - 1] * ((dim - startDay + 1) / dim) });
+        const ym = `${y}-${pad2(m)}`, fraction = (dim - startDay + 1) / dim;
+        list.push({ ym, y, m, dim, startDay, fraction, kgAvg: monthForecastKg(ym, avg, monthOverrides) * fraction });
     }
 
     const items = levels.items.filter(i => i.class === 'consumable').map(c => {
@@ -703,7 +714,8 @@ export function consumablesForecast(world, { monthlyAvg, today, months = 12, mix
             let bal = c.onHand, runOut = null;
             const ms = [];
             for (const mo of list) {
-                const usage = r2(mo.kgAvg * mult * usagePerKg);
+                const kg = monthForecastKg(mo.ym, avg, monthOverrides, mult) * mo.fraction;
+                const usage = r2(kg * usagePerKg);
                 const opening = bal;
                 if (bal != null) {
                     bal = r2(bal - usage);
@@ -713,7 +725,7 @@ export function consumablesForecast(world, { monthlyAvg, today, months = 12, mix
                         runOut = `${mo.y}-${pad2(mo.m)}-${pad2(Math.min(mo.dim, mo.startDay + Math.floor(frac * span)))}`;
                     }
                 }
-                ms.push({ ym: mo.ym, kg: r2(mo.kgAvg * mult), usage, closing: bal });
+                ms.push({ ym: mo.ym, kg: r2(kg), usage, closing: bal });
             }
             const buffer = (c.leadTimeDays || 0) + (c.safetyDays || 0);
             const reorderBy = runOut ? addDays(runOut, -buffer) : null;
@@ -749,9 +761,9 @@ export function actualsByMonth(rows, salesKey = 'bundles') {
 // reuse consumablesForecast; a product takes its share of forecast kg (its
 // SKUs' share of the trailing mix) and, for the shipment-fed product, adds
 // pending shipments in the month they land. Three scenarios.
-export function projectionFor(item, world, { monthlyAvg, today, months = 12 } = {}) {
+export function projectionFor(item, world, { monthlyAvg, monthOverrides, today, months = 12 } = {}) {
     if (item.class === 'consumable') {
-        const cf = consumablesForecast(world, { monthlyAvg, today, months });
+        const cf = consumablesForecast(world, { monthlyAvg, monthOverrides, today, months });
         if (cf.beforeEpoch) return { beforeEpoch: true };
         const it = cf.items.find(i => i.id === item.id);
         const out = {};
@@ -774,13 +786,13 @@ export function projectionFor(item, world, { monthlyAvg, today, months = 12 } = 
         const dim = daysInMonth(y, m), startDay = i === 0 ? td : 1;
         const ym = `${y}-${pad2(m)}`;
         const incoming = r2(pending.filter(p => p.eta && p.eta.slice(0, 7) === ym && (i > 0 || p.eta >= today)).reduce((a, p) => a + p.kg, 0));
-        list.push({ ym, kgAvg: avg[m - 1] * ((dim - startDay + 1) / dim) * share, incoming });
+        list.push({ ym, fraction: (dim - startDay + 1) / dim, incoming });
     }
     const scenarios = {};
     for (const [key, mult] of Object.entries(SCENARIOS)) {
         let bal = lv ? lv.onHand : null;
         scenarios[key] = list.map(mo => {
-            const usage = r2(mo.kgAvg * mult);
+            const usage = r2(monthForecastKg(mo.ym, avg, monthOverrides, mult) * mo.fraction * share);
             if (bal != null) bal = r2(bal - usage + mo.incoming);
             return { ym: mo.ym, usage, incoming: mo.incoming, closing: bal };
         });
@@ -793,7 +805,7 @@ export function projectionFor(item, world, { monthlyAvg, today, months = 12 } = 
 // seasonal curve and share as projectionFor (one scenario), with pending
 // shipments landing on their ETA day. Feeds the Dashboard's six-week
 // timeline. Null when the product has no baseline.
-export function dailyProjection(item, world, { monthlyAvg, today, days = 42, scenario = 'great' } = {}) {
+export function dailyProjection(item, world, { monthlyAvg, monthOverrides, today, days = 42, scenario = 'great' } = {}) {
     const levels = computeLevels(world, today);
     if (levels.beforeEpoch) return null;
     const lv = levels.items.find(i => i.id === item.id);
@@ -810,7 +822,7 @@ export function dailyProjection(item, world, { monthlyAvg, today, days = 42, sce
         const date = addDays(today, i);
         const [y, m] = date.split('-').map(Number);
         const incoming = r2(pending.filter(p => p.eta === date).reduce((a, p) => a + p.kg, 0));
-        bal = r2(bal - (avg[m - 1] * share * mult) / daysInMonth(y, m) + incoming);
+        bal = r2(bal - (monthForecastKg(date.slice(0, 7), avg, monthOverrides, mult) * share) / daysInMonth(y, m) + incoming);
         points.push({ date, onHand: bal, incoming });
     }
     return { scenario, share: r4(share), points };

@@ -207,9 +207,14 @@ const Warehouse = (() => {
             // so an in-progress month with 200 kg sold doesn't masquerade as
             // a low-volume month and inflate the closing stock estimate.
             const actualSales = actuals[ym] ?? null;
-            const fcstAvg     = (Number(monthlyAvg[mo]) || 0) * (isStkMonth ? proration : 1);
-            const fcstGood    = fcstAvg * 1.1;
-            const fcstGreat   = fcstAvg * 1.2;
+            // A month set by hand is used as-is in every scenario (same rule
+            // as monthForecastKg in the stock engine).
+            const ov          = (config.monthOverrides || {})[ym];
+            const override    = ov != null && ov !== '' && Number.isFinite(Number(ov)) ? Number(ov) : null;
+            const part        = isStkMonth ? proration : 1;
+            const fcstAvg     = (override != null ? override : (Number(monthlyAvg[mo]) || 0)) * part;
+            const fcstGood    = override != null ? fcstAvg : fcstAvg * 1.1;
+            const fcstGreat   = override != null ? fcstAvg : fcstAvg * 1.2;
             const avgSales   = actualSales !== null ? Math.max(actualSales, fcstAvg)   : fcstAvg;
             const goodSales  = actualSales !== null ? Math.max(actualSales, fcstGood)  : fcstGood;
             const greatSales = actualSales !== null ? Math.max(actualSales, fcstGreat) : fcstGreat;
@@ -223,6 +228,7 @@ const Warehouse = (() => {
                 ym, yr, mo,
                 label: `${MONTH_NAMES[mo]} '${String(yr).slice(-2)}` + (isStkMonth && stkDay > 1 ? ` (from ${stkDay})` : ''),
                 incoming, incomingShips, actualSales, avgSales, goodSales, greatSales,
+                fcstAvg, fcstGood, fcstGreat, override,
                 openAvg, openGood, openGreat,
                 closeAvg: runAvg, closeGood: runGood, closeGreat: runGreat,
                 isStkMonth, proration: isStkMonth ? proration : 1,
@@ -2604,6 +2610,11 @@ const Warehouse = (() => {
             const closeKey = { avg: 'closeAvg', good: 'closeGood', great: 'closeGreat' }[scenario];
             const openKey  = { avg: 'openAvg',  good: 'openGood',  great: 'openGreat'  }[scenario];
             const salesKey = { avg: 'avgSales', good: 'goodSales', great: 'greatSales' }[scenario];
+            const fcstKey  = { avg: 'fcstAvg',  good: 'fcstGood',  great: 'fcstGreat'  }[scenario];
+            const scMult   = { avg: 1, good: 1.1, great: 1.2 }[scenario] || 1;
+            // A month's full forecast for the active scenario (the first row's
+            // shown figure is pro-rated; editing always sets the whole month).
+            const fullMonthKg = r => r.override != null ? r.override : (Number((config.monthlyAvg || [])[r.mo]) || 0) * scMult;
 
             const FX_LABELS = { USD: 'US Dollar', EUR: 'Euro', CNY: 'Chinese Yuan', AUD: 'Aus Dollar', BDT: 'Bangladeshi Taka' };
             const FX_DISPLAY = ['USD', 'EUR', 'CNY', 'AUD', 'BDT'];
@@ -2666,7 +2677,7 @@ const Warehouse = (() => {
                 }[status];
                 let yearRow = '';
                 if (r.yr !== _prevFcstYr) {
-                    if (_prevFcstYr !== null) yearRow = `<tr class="imp-year-divider"><td colspan="7">${r.yr}</td></tr>`;
+                    if (_prevFcstYr !== null) yearRow = `<tr class="imp-year-divider"><td colspan="8">${r.yr}</td></tr>`;
                     _prevFcstYr = r.yr;
                 }
                 const incomingShip = r.incomingShips && r.incomingShips.length ? r.incomingShips[0] : null;
@@ -2679,6 +2690,7 @@ const Warehouse = (() => {
                 <tr class="imp-row ${r.incoming ? 'imp-has-import' : ''} ${!hasActual && status !== 'ok' ? 'imp-row--' + status : ''}">
                     <td class="imp-td-month">${escHtml(r.label)}</td>
                     <td class="imp-td-num ${hasActual ? 'imp-actual-val' : ''}">${hasActual ? `<button class="imp-actual-link" data-month="${escHtml(r.ym)}" title="Orders in ${escHtml(r.label)} — Bundled kg sold after the count">${fmtFull(r.actualSales)}</button>` : '—'}</td>
+                    <td class="imp-td-num imp-fcst-cell${r.override != null ? ' imp-fcst-cell--set' : ''}"><button class="imp-fcst-edit" type="button" data-ym="${escHtml(r.ym)}" data-full="${Math.round(fullMonthKg(r))}" aria-label="Set the forecast for ${escHtml(r.label)}">${fmtFull(r[fcstKey])}</button>${r.override != null ? `<button class="imp-fcst-clear" type="button" data-ym="${escHtml(r.ym)}" aria-label="Back to the seasonal average for ${escHtml(r.label)}">×</button>` : ''}</td>
                     <td class="imp-td-num" title="${hasActual ? (sales > r.actualSales ? `Conservative: ${fmtFull(r.actualSales)} kg sold so far, forecast ${fmtFull(sales)} kg is higher, so the forecast is used` : `Actual ${fmtFull(r.actualSales)} kg exceeds the forecast, so the actual is used`) : 'Forecast'}">${fmtFull(sales)}</td>
                     <td class="imp-td-num">${fmtFull(r[openKey])}</td>
                     <td class="imp-td-num imp-incoming ${r.incoming ? 'imp-incoming-val' : ''}">${incomingContent}</td>
@@ -2967,6 +2979,7 @@ const Warehouse = (() => {
                 <div class="cat-section imp-table-card" style="padding-bottom:0">
                     <div class="imp-table-head">
                         <h2 class="cat-title" style="margin:0">Monthly Forecast</h2>
+                        <button class="btn-secondary btn-sm imp-fcst-export" id="imp-fcst-export" type="button">Export CSV</button>
                         <div class="imp-annual-chip" title="Sum of Est. Sales over the next 12 months at the active scenario">
                             <span class="imp-annual-chip-lbl">12-mo Est. Sales · ${annualLabel}</span>
                             <span class="imp-annual-chip-val">${fmtFull(annualEstSales)} kg</span>
@@ -2978,6 +2991,7 @@ const Warehouse = (() => {
                                 <tr>
                                     <th class="imp-th-month" title="Forecast month. The first row is the stocktake month and is pro-rated for the days remaining after the stocktake date.">Month</th>
                                     <th class="imp-th-num" title="Actual kg sold this month, derived from dispatched orders in /api/orders (only counts months on or after the Hub-live cutoff).">Actual</th>
+                                    <th class="imp-th-num" title="The month's forecast for the active scenario: the seasonal average (Monthly Sales Averages) × the scenario, or a figure you've set for that month — blue, the same in every scenario. Click a figure to set it; × goes back to the average.">Forecast</th>
                                     <th class="imp-th-num" title="Est. Sales = max(Actual, monthly forecast). Conservative: an in-progress month with only a few hundred kg sold still uses the full forecast for the closing-stock projection, so the rest of the month's expected sales aren't lost.">Est. Sales</th>
                                     <th class="imp-th-num" title="Opening stock = previous month's Closing. The first row's Opening is the stocktake kg.">Opening</th>
                                     <th class="imp-th-num imp-th-incoming" title="Sum of shipments arriving in this month (using each shipment's final-milestone date). Shipments dated before the stocktake are assumed already on the shelf and excluded from the stocktake month.">Incoming</th>
@@ -3204,6 +3218,58 @@ const Warehouse = (() => {
                     showToast('Save failed: ' + err.message);
                     btn.disabled = false; btn.textContent = 'Save';
                 }
+            });
+
+            // Month figures: click a Forecast cell to set that month; × clears it.
+            async function saveMonthFigure(ym, value) {
+                try {
+                    await api('/api/import/forecast', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ monthOverrides: { [ym]: value } }) });
+                    const next = { ...(config.monthOverrides || {}) };
+                    if (value === null) delete next[ym]; else next[ym] = value;
+                    config.monthOverrides = next;
+                    showToast(value === null ? 'Back to the seasonal average' : 'Forecast set');
+                } catch (err) {
+                    showToast('Save failed: ' + err.message);
+                }
+                rebuild();
+            }
+            body.querySelectorAll('.imp-fcst-edit').forEach(btn => btn.addEventListener('click', () => {
+                const ym = btn.dataset.ym;
+                const cell = btn.parentElement;
+                cell.innerHTML = `<input type="number" class="imp-fcst-input" min="0" step="any" value="${escHtml(btn.dataset.full)}" aria-label="Forecast kg for ${escHtml(ym)}">`;
+                const inp = cell.querySelector('input');
+                inp.focus(); inp.select();
+                let done = false;
+                const finish = save => {
+                    if (done) return; done = true;
+                    const raw = inp.value.trim();
+                    if (!save) { rebuild(); return; }
+                    if (raw === '') { saveMonthFigure(ym, null); return; }
+                    const kg = Number(raw);
+                    if (!Number.isFinite(kg) || kg < 0) { showToast('Enter 0 or more kg'); rebuild(); return; }
+                    if (String(Math.round(kg)) === btn.dataset.full && !cell.classList.contains('imp-fcst-cell--set')) { rebuild(); return; }
+                    saveMonthFigure(ym, kg);
+                };
+                inp.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+                inp.addEventListener('blur', () => finish(true));
+            }));
+            body.querySelectorAll('.imp-fcst-clear').forEach(btn => btn.addEventListener('click', () => saveMonthFigure(btn.dataset.ym, null)));
+
+            // Export the Monthly Forecast as shown (months on screen, active scenario).
+            document.getElementById('imp-fcst-export')?.addEventListener('click', () => {
+                const q = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+                const n = v => v == null ? '' : Math.round(v);
+                const scLabel = ({ avg: 'Average', good: 'Good', great: 'Great' })[scenario] || scenario;
+                const lines = [['Month', 'Actual kg', `Forecast kg (${scLabel})`, 'Forecast set by hand', 'Est. sales kg', 'Opening kg', 'Incoming kg', 'Closing kg'].map(q).join(',')];
+                for (const r of rows) {
+                    lines.push([r.ym, n(r.actualSales), n(r[fcstKey]), r.override != null ? 'yes' : '', n(r[salesKey]), n(r[openKey]), n(r.incoming), n(r[closeKey])].map(q).join(','));
+                }
+                const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `stock-forecast-${scenario}-${viewFrom}-to-${viewTo}.csv`;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
             });
 
             document.getElementById('imp-add-ship-btn')?.addEventListener('click', () => {

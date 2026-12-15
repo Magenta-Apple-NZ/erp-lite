@@ -21,6 +21,7 @@ export async function onRequestGet({ env }) {
         const today = nzToday();
         const [world, fc] = await Promise.all([loadWorld(env), getJson(env, 'import:forecast', null)]);
         const monthlyAvg = fc && Array.isArray(fc.monthlyAvg) ? fc.monthlyAvg : null;
+        const monthOverrides = (fc && fc.monthOverrides) || null;
 
         const shipments = (world.shipments || [])
             .map(s => ({
@@ -37,7 +38,7 @@ export async function onRequestGet({ env }) {
         let primeTie = null, projection = null;
         if (item && !levels.beforeEpoch) {
             const lv = levels.items.find(i => i.id === item.id);
-            projection = dailyProjection(item, world, { monthlyAvg, today, days: DAYS, scenario: SCENARIO });
+            projection = dailyProjection(item, world, { monthlyAvg, monthOverrides, today, days: DAYS, scenario: SCENARIO });
             const history = [];
             for (let i = 12; i >= 0; i--) {
                 const date = addDays(today, -7 * i);
@@ -46,7 +47,7 @@ export async function onRequestGet({ env }) {
             }
             primeTie = lv ? { id: lv.id, name: lv.name, unit: lv.unit, onHand: lv.onHand, status: lv.status, history, projection: projection ? projection.points : [] } : null;
         }
-        const cf = levels.beforeEpoch ? null : consumablesForecast(world, { monthlyAvg, today, months: 13 });
+        const cf = levels.beforeEpoch ? null : consumablesForecast(world, { monthlyAvg, monthOverrides, today, months: 13 });
         const attention = stockAttention({ levels, cf, projection, productId: SHIPMENT_PRODUCT_ID, next, today, scenario: SCENARIO });
 
         return jsonResponse({ today, scenario: SCENARIO, primeTie, next, shipments, attention, sales: salesPace(world.sales, today) });

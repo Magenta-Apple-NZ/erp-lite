@@ -799,3 +799,27 @@ test('the daily projection takes a day of the month\'s seasonal kg off each day 
     assert.equal(great.points[1].onHand, Math.round((great.points[0].onHand - 1200 / 30) * 100) / 100);
     assert.equal(dailyProjection(items[0], world({ counts: [] }), { today: '2026-11-10' }), null);
 });
+
+// ── Month figures set by hand (Imports → Monthly Forecast) ───────────────
+import { monthForecastKg } from '../functions/api/stock/_engine.js';
+
+test('a month set by hand replaces the seasonal figure as-is in every scenario; other months keep average × scenario', () => {
+    const avg = Array(12).fill(1000);
+    assert.equal(monthForecastKg('2026-12', avg, { '2026-12': 4000 }, 1.2), 4000);
+    assert.equal(monthForecastKg('2027-01', avg, { '2026-12': 4000 }, 1.2), 1200);
+    assert.equal(monthForecastKg('2027-01', avg, null, 1), 1000);
+    assert.equal(monthForecastKg('2026-12', avg, { '2026-12': 0 }, 1.1), 0, 'zero is a real figure, not a gap');
+
+    // It flows through the projections: November 2026 set to 3,000 kg.
+    const sale = { id: 's', date: '2026-10-20', bundlesKg: 100, looseKg: 0, ecoTiesKg: 0, xkg: { b10: 100 } };
+    const w = world({ sales: [sale] });
+    const opts = { monthlyAvg: avg, today: '2026-10-31', months: 3 };
+    const plain = projectionFor(items[0], w, opts), set = projectionFor(items[0], w, { ...opts, monthOverrides: { '2026-11': 3000 } });
+    assert.equal(plain.scenarios.great[1].usage, 1200);
+    assert.equal(set.scenarios.great[1].usage, 3000);
+    assert.equal(set.scenarios.avg[2].usage, plain.scenarios.avg[2].usage, 'December is untouched');
+    const d = dailyProjection(items[0], w, { monthlyAvg: avg, monthOverrides: { '2026-11': 3000 }, today: '2026-10-31', days: 2, scenario: 'avg' });
+    assert.equal(d.points[1].onHand, Math.round((d.points[0].onHand - 3000 / 30) * 100) / 100);
+    const cf = consumablesForecast(w, { monthlyAvg: avg, monthOverrides: { '2026-11': 3000 }, today: '2026-10-31', months: 2 });
+    assert.equal(cf.items.find(i => i.id === 'box-10kg').scenarios.good.months[1].kg, 3000);
+});

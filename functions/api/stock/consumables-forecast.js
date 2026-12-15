@@ -13,7 +13,8 @@ export async function onRequestGet({ env, request }) {
         const months = Math.max(1, Math.min(36, parseInt(url.searchParams.get('months') || '13', 10) || 13));
         const [world, forecastCfg] = await Promise.all([loadWorld(env), getJson(env, 'import:forecast', null)]);
         const monthlyAvg = forecastCfg && Array.isArray(forecastCfg.monthlyAvg) ? forecastCfg.monthlyAvg : null;
-        return jsonResponse(consumablesForecast(world, { monthlyAvg, today: nzToday(), months }));
+        const monthOverrides = (forecastCfg && forecastCfg.monthOverrides) || null;
+        return jsonResponse(consumablesForecast(world, { monthlyAvg, monthOverrides, today: nzToday(), months }));
     } catch (e) {
         return errResponse(e.message);
     }

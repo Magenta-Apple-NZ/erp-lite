@@ -25,7 +25,7 @@ export async function onRequestGet({ env, params, request }) {
         const out = historyFor(item, world, from < epoch ? epoch : from, to);
         if (project) {
             const cfg = await getJson(env, 'import:forecast', null);
-            out.projection = projectionFor(item, world, { monthlyAvg: cfg && Array.isArray(cfg.monthlyAvg) ? cfg.monthlyAvg : null, today: to, months: project });
+            out.projection = projectionFor(item, world, { monthlyAvg: cfg && Array.isArray(cfg.monthlyAvg) ? cfg.monthlyAvg : null, monthOverrides: (cfg && cfg.monthOverrides) || null, today: to, months: project });
         }
         return jsonResponse(out);
     } catch (e) {
