@@ -15,6 +15,8 @@ import { onRequestGet as shipmentsGet } from '../stock/shipments.js';
 import { onRequestGet as xeroAlertsGet } from '../xero/alerts.js';
 import { buildView as exportDocsView, loadShipments as loadRawShipments, loadAllRecords as loadExportDocRecords } from '../import/export-docs/_store.js';
 import { shipNumber } from '../stock/_engine.js';
+import { loadOrders as loadAllOrders } from '../orders/_store.js';
+import { loadLiveSales } from '../sales-history/_writer.js';
 
 const STATUS_LABELS = { new: 'New', reviewed: 'Reviewed', sent_to_xero: 'Sent to Xero', dispatched: 'Complete', backorder: 'Backorder', void: 'Void' };
 
@@ -38,11 +40,8 @@ async function callHandler(handler, env, path, params = {}) {
     return body;
 }
 
-async function loadOrders(env) {
-    const ids = [...new Set(JSON.parse(await env.ORDERS_KV.get('orders_index') || '[]'))];
-    const orders = await Promise.all(ids.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' })));
-    return orders.filter(o => o && o.id && !String(o.id).startsWith('HST-'));
-}
+// Every order (orders/_store.js) — the same list the Orders view shows.
+const loadOrders = env => loadAllOrders(env);
 
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const lineTotal = l => (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0);
@@ -173,7 +172,7 @@ export const TOOLS = [
         },
         annotations: RO,
         async run(args, { env }) {
-            const rows = JSON.parse(await env.ORDERS_KV.get('sales_history') || '[]');
+            const rows = await loadLiveSales(env);   // deleted / void orders' rows left out
             const by = ['fy', 'customer', 'branch'].includes(args.group_by) ? args.group_by : 'month';
             const groups = new Map();
             let matched = 0;

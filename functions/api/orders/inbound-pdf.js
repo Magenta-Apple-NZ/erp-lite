@@ -6,14 +6,16 @@
 // same Cloudflare Access bypass.
 // Body (JSON): { data: <base64 PDF, no data: prefix>, filename?, source? }
 // Replies 201 { id, status, poNumber, lines, unmatched } for a new order;
-// 200 { duplicate: true, id } when an order already holds that PO number
-// (so a Make retry never makes a second order); 422 when the PDF has no
-// product lines Claude could read.
+// 200 { duplicate: true, id } when that same PDF, or an order with that PO
+// number, has already come in (a retry or a re-sent email never makes a
+// second order — invoices have no PO number, so the PDF's own fingerprint
+// is checked first); 422 when the PDF has no product lines Claude could read.
 
 import { jsonResponse, errResponse } from '../_xero.js';
 import { loadItemsMap } from '../catalog/items.js';
 import { extractPo, poToInbound } from './_poextract.js';
 import { onRequestPost as inboundPost } from './inbound.js';
+import { loadOrders } from './_store.js';
 
 const normalisePo = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -24,6 +26,12 @@ export async function onRequestPost({ env, request }) {
         const body = await request.json();
         const data = String(body?.data || '').replace(/^data:[^,]*,/, '');
         if (!data) return errResponse('data (the PDF as base64) is required', 400);
+
+        // The same PDF twice → the order it made the first time (while it exists).
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
+        const pdfKey = 'po-pdf:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+        const seen = await env.ORDERS_KV.get(pdfKey);
+        if (seen && await env.ORDERS_KV.get('order:' + seen)) return jsonResponse({ duplicate: true, id: seen, reason: 'same PDF' });
 
         const fields = await extractPo(env, data, 'application/pdf');
         const items = [...(await loadItemsMap(env).catch(() => new Map())).values()];
@@ -37,11 +45,8 @@ export async function onRequestPost({ env, request }) {
         // with the order that already has it.
         const po = normalisePo(order.poNumber);
         if (po) {
-            const ids = JSON.parse(await env.ORDERS_KV.get('orders_index') || '[]');
-            for (const id of ids) {
-                const o = await env.ORDERS_KV.get('order:' + id, { type: 'json' });
-                if (o && o.status !== 'void' && normalisePo(o.poNumber) === po) return jsonResponse({ duplicate: true, id, poNumber: o.poNumber });
-            }
+            const hit = (await loadOrders(env)).find(o => o.status !== 'void' && normalisePo(o.poNumber) === po);
+            if (hit) return jsonResponse({ duplicate: true, id: hit.id, poNumber: hit.poNumber });
         }
 
         const res = await inboundPost({ env, request: new Request(request.url, {
@@ -51,6 +56,7 @@ export async function onRequestPost({ env, request }) {
         }) });
         const created = await res.json();
         if (!res.ok) return jsonResponse(created, res.status);
+        await env.ORDERS_KV.put(pdfKey, created.id, { expirationTtl: 60 * 60 * 24 * 180 });
         return jsonResponse({
             ...created, poNumber: order.poNumber,
             lines: order.lines.length,

@@ -13,6 +13,7 @@
 import { userFromRequest } from '../_users.js';
 import { DEFAULT_SETTINGS, productValueFromShipments, SHIPMENT_PRODUCT_ID } from './_engine.js';
 import { costShipments } from '../import/_cost.js';
+import { loadLiveSales } from '../sales-history/_writer.js';
 
 export const K = {
     settings:    'stock:settings',
@@ -190,9 +191,9 @@ export async function appendMovement(env, mov) {
 }
 
 // ── External inputs ──
+// Live rows only: a deleted or void order's row never moves stock (loadLiveSales).
 export async function loadSales(env) {
-    const raw = await env.ORDERS_KV.get('sales_history');
-    return raw ? JSON.parse(raw) : [];
+    return loadLiveSales(env);
 }
 // Shipments come back stamped with kgIn (yield kg for V3), unitCost (landed
 // $/kg from their cost lines, else listed $/kg) and costBasis — see

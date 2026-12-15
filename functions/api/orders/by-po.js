@@ -27,6 +27,7 @@
 // On miss: 404 { error: 'No Hub order found for PO ...' }
 
 import { jsonResponse, errResponse } from '../_xero.js';
+import { loadOrders } from './_store.js';
 
 const GST_RATE = 0.15;
 
@@ -53,13 +54,8 @@ export async function onRequestGet({ env, request }) {
         const wanted = normalisePo(poRaw);
         if (!wanted) return errResponse('po query param is empty', 400);
 
-        const indexRaw = await env.ORDERS_KV.get('orders_index');
-        if (!indexRaw) return errResponse('No Hub orders yet', 404);
-
-        const ids = [...new Set(JSON.parse(indexRaw))];
-        const orders = await Promise.all(
-            ids.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' }))
-        );
+        const orders = await loadOrders(env);
+        if (!orders.length) return errResponse('No Hub orders yet', 404);
 
         // Newest first so a duplicate PO returns the most recent order
         // (shouldn't happen, but safer than picking an arbitrary one).

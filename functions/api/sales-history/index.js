@@ -16,6 +16,7 @@
 // preserved so a re-seed doesn't wipe live activity.
 
 import { jsonResponse, errResponse } from '../_xero.js';
+import { loadLiveSales } from './_writer.js';
 
 // ── CSV parsing (RFC-4180-ish) ──
 function parseCsv(text) {
@@ -254,7 +255,8 @@ async function loadAll(env) {
 
 export async function onRequestGet({ env, request }) {
     try {
-        const rows = await loadAll(env);
+        // Live rows only: a deleted or void order's row is left out (loadLiveSales).
+        const rows = await loadLiveSales(env);
         const { searchParams } = new URL(request.url);
 
         if (searchParams.get('format') === 'csv') {

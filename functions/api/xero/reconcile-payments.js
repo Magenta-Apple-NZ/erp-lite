@@ -12,6 +12,7 @@
 import { getValidToken, xeroHeaders, jsonResponse, errResponse, XeroAuthError } from '../_xero.js';
 import { nzToday } from '../_dates.js';
 import { appendEvent } from '../orders/_events.js';
+import { loadOrders } from '../orders/_store.js';
 
 const CACHE_KEY = 'payments_reconcile';
 const CACHE_TTL = 300; // seconds
@@ -42,11 +43,7 @@ export async function onRequestPost({ env, request }) {
         }
 
         // Load Hub orders.
-        const indexRaw = await env.ORDERS_KV.get('orders_index');
-        const ids = indexRaw ? [...new Set(JSON.parse(indexRaw))] : [];
-        const orders = (await Promise.all(
-            ids.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' }))
-        )).filter(Boolean);
+        const orders = await loadOrders(env);
 
         // Candidates: linked to a Xero invoice, not already marked paid.
         const candidates = orders.filter(o => o.xeroInvoiceId && !o.paidAt);

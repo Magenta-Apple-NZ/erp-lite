@@ -5,24 +5,13 @@ import { jsonResponse, errResponse } from '../_xero.js';
 import { syncSalesHistory } from '../sales-history/_writer.js';
 import { appendEvent } from './_events.js';
 import { checkOrderNumber, nextAutoId } from './_numbers.js';
+import { loadOrders } from './_store.js';
 
 export async function onRequestGet({ env }) {
     try {
-        const indexRaw = await env.ORDERS_KV.get('orders_index');
-        if (!indexRaw) return jsonResponse([]);
-
-        const ids = JSON.parse(indexRaw);
-        // Self-heal: if a concurrent-POST race ever doubled an id in the
-        // index, dedupe in-memory for this response and persist the cleaned
-        // index so the dupe doesn't reappear on the next read.
-        const dedupedIds = [...new Set(ids)];
-        if (dedupedIds.length !== ids.length) {
-            await env.ORDERS_KV.put('orders_index', JSON.stringify(dedupedIds));
-        }
-        const orders = await Promise.all(
-            dedupedIds.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' }))
-        );
-        return jsonResponse(orders.filter(Boolean));
+        // Every stored order, not only those orders_index lists (_store.js):
+        // an order dropped from the index by two writes at once still shows.
+        return jsonResponse(await loadOrders(env));
     } catch (e) {
         return errResponse(e.message);
     }

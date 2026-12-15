@@ -10,14 +10,14 @@ import { rowFromOrder } from '../sales-history/_writer.js';
 import { loadItemsMap } from '../catalog/items.js';
 import { loadWorld } from './_store.js';
 import { stockAnchor } from './_engine.js';
+import { loadOrders } from '../orders/_store.js';
 
 export async function onRequestGet({ env, request }) {
     try {
         const url = new URL(request.url);
         const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : nzToday().slice(0, 7);
-        const ids = JSON.parse(await env.ORDERS_KV.get('orders_index') || '[]');
         const [orders, itemsMap] = await Promise.all([
-            Promise.all([...new Set(ids)].map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' }))),
+            loadOrders(env),
             loadItemsMap(env).catch(() => null),
         ]);
         let anchor = null;

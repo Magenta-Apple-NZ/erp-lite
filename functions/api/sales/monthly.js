@@ -10,11 +10,11 @@
 // contribute their per-row total kg = bundlesKg + looseKg + ecoTiesKg.
 
 import { jsonResponse, errResponse } from '../_xero.js';
+import { loadLiveSales } from '../sales-history/_writer.js';
 
 export async function onRequestGet({ env, request }) {
     try {
-        const raw = await env.ORDERS_KV.get('sales_history');
-        const rows = raw ? JSON.parse(raw) : [];
+        const rows = await loadLiveSales(env);   // deleted / void orders' rows left out
 
         const monthly = {};
         for (const r of rows) {

@@ -3,10 +3,11 @@
 
 import { jsonResponse, errResponse } from '../_xero.js';
 import { nextManual, peekAutoId } from './_numbers.js';
+import { listOrderIds } from './_store.js';
 
 export async function onRequestGet({ env }) {
     try {
-        const ids = JSON.parse(await env.ORDERS_KV.get('orders_index') || '[]');
+        const ids = await listOrderIds(env);
         return jsonResponse({ auto: await peekAutoId(env), manual: 'PKS-' + String(nextManual(ids)).padStart(4, '0') });
     } catch (e) {
         return errResponse(e.message);

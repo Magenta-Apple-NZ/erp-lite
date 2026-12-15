@@ -12,14 +12,9 @@ import { nzToday, addDays, nzMidnightIso } from '../../_dates.js';
 import { loadGcalEvents } from '../../calendar/_gcal.js';
 import { NZ_TAX } from '../../calendar/_nz-dates.js';
 import { buildFeed, DEFAULT_SETTINGS } from '../_notifications.js';
+import { loadOrders as loadAllOrders } from '../../orders/_store.js';
 
-async function loadOrders(env) {
-    const indexRaw = await env.ORDERS_KV.get('orders_index');
-    if (!indexRaw) return [];
-    const ids = [...new Set(JSON.parse(indexRaw))];
-    const orders = await Promise.all(ids.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' })));
-    return orders.filter(Boolean);
-}
+const loadOrders = env => loadAllOrders(env);   // orders/_store.js
 
 async function loadShipments(env) {
     const raw = await env.ORDERS_KV.get('import:forecast');

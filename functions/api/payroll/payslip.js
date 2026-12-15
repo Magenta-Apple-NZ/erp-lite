@@ -15,6 +15,7 @@ import { jsonResponse, errResponse } from '../_xero.js';
 import { nzYmd } from '../_dates.js';
 import { rowFromOrder } from '../sales-history/_writer.js';
 import { loadItemsMap } from '../catalog/items.js';
+import { loadOrders } from '../orders/_store.js';
 
 // Boxes come from the sales-history writer's classification (catalogue
 // Type/Size, then SKU prefix) so payroll counts exactly what Sales History
@@ -58,10 +59,8 @@ export async function onRequestGet({ env, request }) {
 
         // ── Boxes dispatched (auto, from the dispatch log) ──
         // Attributed to the pay month by dispatch date, or a manual reassignment.
-        const idxRaw = await env.ORDERS_KV.get('orders_index');
-        const ids = idxRaw ? [...new Set(JSON.parse(idxRaw))] : [];
         const [orders, itemsMap] = await Promise.all([
-            Promise.all(ids.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' }))),
+            loadOrders(env),
             loadItemsMap(env).catch(() => null),
         ]);
 

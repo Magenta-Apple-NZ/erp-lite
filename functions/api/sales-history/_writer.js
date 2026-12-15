@@ -4,6 +4,7 @@
 
 import { loadItemsMap } from '../catalog/items.js';
 import { nzYmd } from '../_dates.js';
+import { loadOrders } from '../orders/_store.js';
 
 
 // Look up an order line's SKU in the items catalogue (Map keyed by SKU).
@@ -173,6 +174,21 @@ export async function upsertRow(env, row) {
     if (idx >= 0) rows[idx] = row;
     else rows.push(row);
     await env.ORDERS_KV.put('sales_history', JSON.stringify(rows));
+}
+
+// Sales history as stock, reports and forecasts should see it: a Hub row
+// counts only while its order exists and isn't void. sales_history is one
+// record rewritten by every order change, so a near-simultaneous write can
+// bring back a row a delete or void removed; filtering on read keeps that
+// harmless. Historical rows always count. (tests/sales-history-live.test.js)
+export function liveRows(rows, orders) {
+    const live = new Set((orders || []).filter(o => o && o.status !== 'void').map(o => o.id));
+    return (rows || []).filter(r => r.source !== 'hub' || live.has(r.id));
+}
+
+export async function loadLiveSales(env) {
+    const [raw, orders] = await Promise.all([env.ORDERS_KV.get('sales_history'), loadOrders(env)]);
+    return liveRows(raw ? JSON.parse(raw) : [], orders);
 }
 
 // Drop a row from sales_history by id. No-op if not present.

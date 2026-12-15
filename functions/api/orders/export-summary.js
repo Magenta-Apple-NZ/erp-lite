@@ -11,6 +11,7 @@
 import { errResponse } from '../_xero.js';
 import { rowFromOrder } from '../sales-history/_writer.js';
 import { loadItemsMap } from '../catalog/items.js';
+import { loadOrders } from './_store.js';
 
 const HEADERS = [
     'order_id', 'created_at', 'dispatched_at', 'dispatched_by',
@@ -37,13 +38,11 @@ function summarize(order, itemsMap) {
 
 export async function onRequestGet({ env }) {
     try {
-        const indexRaw = await env.ORDERS_KV.get('orders_index');
         const lines = [HEADERS.join(',')];
 
-        if (indexRaw) {
-            const ids = [...new Set(JSON.parse(indexRaw))];
+        {
             const [orders, itemsMap] = await Promise.all([
-                Promise.all(ids.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' }))),
+                loadOrders(env),
                 loadItemsMap(env).catch(() => null),
             ]);
             // Newest-first, then by id as tiebreak. Easier to scan in Sheets.

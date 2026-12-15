@@ -4,6 +4,7 @@
 // (edits only; no adds, no deletes; auto-backup before apply).
 
 import { errResponse } from '../_xero.js';
+import { loadOrders } from './_store.js';
 
 const HEADERS = [
     'order_id', 'line_index', 'created_at', 'status', 'customer',
@@ -54,14 +55,10 @@ function row(order, line, lineIndex) {
 
 export async function onRequestGet({ env }) {
     try {
-        const indexRaw = await env.ORDERS_KV.get('orders_index');
         const lines = [HEADERS.join(',')];
 
-        if (indexRaw) {
-            const ids = [...new Set(JSON.parse(indexRaw))];
-            const orders = await Promise.all(
-                ids.map(id => env.ORDERS_KV.get('order:' + id, { type: 'json' }))
-            );
+        {
+            const orders = await loadOrders(env);
             for (const o of orders) {
                 if (!o) continue;
                 if (Array.isArray(o.lines) && o.lines.length) {
