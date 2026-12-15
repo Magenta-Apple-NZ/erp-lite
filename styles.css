@@ -7287,3 +7287,38 @@ textarea.sd-input { resize: vertical; }
 .imp-fcst-clear { margin-left: 4px; padding: 0 2px; border: 0; background: none; color: #94a3b8; font-size: 0.95rem; line-height: 1; cursor: pointer; }
 .imp-fcst-clear:hover { color: #b91c1c; }
 .imp-fcst-input { width: 6.5rem; padding: 2px 6px; border: 1px solid #93c5fd; border-radius: 4px; font: inherit; text-align: right; }
+
+/* Imports → Forecast: Timeline — Prime Tie's closing stock over the shipments (warehouse.js shipTimelineHtml) */
+.imp-tl-card { margin-top: 1.25rem; }
+.imp-tl-scroll { overflow-x: auto; }
+.imp-tl { display: grid; grid-template-columns: 150px minmax(0, 1fr); min-width: 760px; }
+.imp-tl-name { position: sticky; left: 0; z-index: 3; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 10px 6px 0; border: 0; border-top: 1px solid #f1f5f9; background: #fff; font: inherit; text-align: left; color: #0f172a; }
+.imp-tl-name strong { font-size: 0.85rem; font-weight: 700; }
+.imp-tl-name span { font-size: 0.75rem; color: #64748b; }
+button.imp-tl-name { cursor: pointer; }
+button.imp-tl-name:hover strong { color: #1d4ed8; }
+.imp-tl-name--hd { border-top: 0; }
+.imp-tl-head { position: relative; height: 34px; }
+.imp-tl-mo { position: absolute; top: 17px; text-align: center; font-size: 0.7rem; color: #64748b; }
+.imp-tl-yr { position: absolute; top: 0; padding-left: 4px; font-size: 0.72rem; font-weight: 700; color: #0f172a; }
+.imp-tl-trk { position: relative; height: 56px; border-top: 1px solid #f1f5f9; }
+.imp-tl-trk--stock { height: 46px; border-top-color: #e2e8f0; }
+.imp-tl-empty { display: flex; align-items: center; padding-left: 12px; font-size: 0.8rem; color: #94a3b8; }
+.imp-tl-gl { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #eef2f7; }
+.imp-tl-now { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid #0f172a; z-index: 2; }
+.imp-tl-stock { position: absolute; top: 7px; height: 32px; box-sizing: border-box; border-right: 2px solid #fff; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.imp-tl-stock--ok { background: #f0fdf4; color: #166534; }
+.imp-tl-stock--low { background: #fef3c7; color: #92400e; }
+.imp-tl-stock--out { background: #fee2e2; color: #991b1b; }
+.imp-tl-leg { position: absolute; top: 12px; height: 18px; }
+.imp-tl-leg--0 { background: #93c5fd; border-radius: 6px 0 0 6px; }
+.imp-tl-leg--1 { background: #c4b5fd; }
+.imp-tl-leg--2 { background: #5eead4; border-radius: 0 6px 6px 0; }
+.imp-tl-leg--done { background: #cbd5e1; }
+.imp-tl-arr { position: absolute; top: 15px; width: 12px; height: 12px; margin-left: -6px; box-sizing: border-box; transform: rotate(45deg); background: #16a34a; border: 2px solid #fff; z-index: 1; }
+.imp-tl-arr--done { background: #94a3b8; }
+.imp-tl-arr-lbl { position: absolute; top: 35px; padding-left: 8px; font-size: 0.72rem; font-weight: 700; color: #14532d; white-space: nowrap; }
+.imp-tl-arr-lbl--l { padding: 0 8px 0 0; }
+.imp-tl-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 0.75rem; font-size: 0.75rem; color: #475569; }
+.imp-tl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.imp-tl-key { position: static; display: inline-block; width: 14px; height: 10px; border-radius: 3px; border: 0; }

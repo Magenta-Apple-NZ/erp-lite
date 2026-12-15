@@ -2880,6 +2880,94 @@ const Warehouse = (() => {
                 ? [...upcomingShips, ...pastShips.slice().reverse()]
                 : upcomingShips.slice(0, 3);
 
+            // ── Timeline: Prime Tie's closing stock by month (active scenario)
+            // over the shipments, one row each, for the months in view. A bar
+            // runs Start LC → leaving Italy → leaving Bangladesh → arrival;
+            // legs whose closing stage is ticked turn grey.
+            const shipTimelineHtml = (() => {
+                const months = rows.map(r => r.ym);
+                const N = months.length;
+                if (!N) return '';
+                const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                const dimOf = ym => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+                const pos = d => {
+                    const i = months.indexOf(d.slice(0, 7));
+                    if (i < 0) return d.slice(0, 7) < months[0] ? 0 : 100;
+                    return ((i + (Number(d.slice(8, 10)) - 1) / dimOf(d.slice(0, 7))) / N) * 100;
+                };
+                const pct = v => v.toFixed(3) + '%';
+                const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+                const kShort = v => v >= 1000 ? Math.round(v / 1000) + 'k' : '<1k';
+                const dmLabel = d => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}`;
+
+                const head = months.map((ym, i) => {
+                    const m = Number(ym.slice(5, 7));
+                    return `<span class="imp-tl-mo" style="left:${pct(i / N * 100)};width:${pct(100 / N)}">${MON[m - 1]}</span>`
+                        + (m === 1 || (i === 0 && m <= 10) ? `<span class="imp-tl-yr" style="left:${pct(i / N * 100)}">${ym.slice(0, 4)}</span>` : '');
+                }).join('');
+                const grid = months.map((_, i) => `<span class="imp-tl-gl" style="left:${pct(i / N * 100)}"></span>`).join('');
+                const now = todayIso.slice(0, 7) >= months[0] && todayIso.slice(0, 7) <= months[N - 1]
+                    ? `<span class="imp-tl-now" style="left:${pct(pos(todayIso))}"></span>` : '';
+
+                const stock = rows.map((r, i) => {
+                    const closing = r[closeKey], sales = r[salesKey];
+                    const st = closing <= 0 ? 'out' : closing < sales * 2 ? 'low' : 'ok';
+                    const tip = `${r.label}: closing ${fmtFull(closing)} kg${r.incoming ? ` · +${fmtFull(r.incoming)} kg arriving` : ''}`;
+                    return `<span class="imp-tl-stock imp-tl-stock--${st}" style="left:${pct(i / N * 100)};width:${pct(100 / N)}" data-tip="${escHtml(tip)}">${closing <= 0 ? 'Out' : kShort(closing)}</span>`;
+                }).join('');
+
+                const legOf = (ms, re) => ms.findIndex(m => re.test(m.label || ''));
+                const shipRows = allShips.map(sh => {
+                    const ms = (sh.milestones || []).filter(m => m && m.date);
+                    const arrival = shipArrivalDate(sh);
+                    if (!arrival) return null;
+                    const startDate = ms.length ? ms[0].date.slice(0, 10) : arrival;
+                    if (arrival.slice(0, 7) < months[0] || startDate.slice(0, 7) > months[N - 1]) return null;
+                    const all = sh.milestones || [];
+                    const iItaly = legOf(all, /left italy|shipped/i), iBd = legOf(all, /left bangladesh/i), iArr = all.length - 1;
+                    const at = i => i >= 0 && all[i] && all[i].date ? all[i].date.slice(0, 10) : null;
+                    const stops = [startDate, at(iItaly), at(iBd), arrival];
+                    const doneAt = [iItaly, iBd, iArr].map(i => i >= 0 && all[i] && all[i].done);
+                    const legs = [0, 1, 2].map(k => {
+                        const a = stops[k], b = stops[k + 1];
+                        if (!a || !b || b < a) return '';
+                        const l = pos(a), w = pos(b) - l;
+                        if (w <= 0) return '';
+                        return `<span class="imp-tl-leg imp-tl-leg--${doneAt[k] ? 'done' : k}" style="left:${pct(l)};width:${pct(w)}"></span>`;
+                    }).join('');
+                    const kg = shipIncomingKg(sh);
+                    const arrived = all.length && all[iArr] && all[iArr].done;
+                    const status = STATUS_L[deriveShipStatus(sh)] || '';
+                    const ax = pos(arrival);
+                    const label = `${arrived ? 'Arrived' : 'Arrives'} ${dmLabel(arrival)}${kg ? ' · ' + fmtFull(kg) + ' kg' : ''}`;
+                    const flip = ax > 62;
+                    return `<button class="imp-tl-name imp-tl-ship" type="button" data-ship-id="${escHtml(sh.id)}"><strong>Shipment #${escHtml(sh.seq || sh._displaySeq)}</strong><span>${kg ? fmtFull(kg) + ' kg · ' : ''}${escHtml(status)}</span></button>
+                        <div class="imp-tl-trk">${grid}${legs}
+                            <span class="imp-tl-arr${arrived ? ' imp-tl-arr--done' : ''}" style="left:${pct(ax)}"></span>
+                            <span class="imp-tl-arr-lbl${flip ? ' imp-tl-arr-lbl--l' : ''}" style="${flip ? 'right:' + pct(100 - ax) : 'left:' + pct(ax)}">${escHtml(label)}</span>${now}</div>`;
+                }).filter(Boolean);
+
+                const scLabel = ({ avg: 'Average', good: 'Good +10%', great: 'Great +20%' })[scenario] || 'Average';
+                return `
+                <div class="cat-section imp-tl-card">
+                    <div class="imp-table-head"><h2 class="cat-title" style="margin:0">Timeline</h2></div>
+                    <div class="imp-tl-scroll"><div class="imp-tl">
+                        <div class="imp-tl-name imp-tl-name--hd"></div><div class="imp-tl-head">${head}</div>
+                        <div class="imp-tl-name"><strong>Prime Tie</strong><span>Closing stock · ${escHtml(scLabel)}</span></div>
+                        <div class="imp-tl-trk imp-tl-trk--stock">${stock}${now}</div>
+                        ${shipRows.join('') || `<div class="imp-tl-name"></div><div class="imp-tl-trk imp-tl-empty">No shipments in these months</div>`}
+                    </div></div>
+                    <div class="imp-tl-legend">
+                        <span><i class="imp-tl-key imp-tl-leg--0"></i>LC and production, to leaving Italy</span>
+                        <span><i class="imp-tl-key imp-tl-leg--1"></i>Italy → Bangladesh, processing</span>
+                        <span><i class="imp-tl-key imp-tl-leg--2"></i>Bangladesh → Tauranga</span>
+                        <span><i class="imp-tl-key imp-tl-leg--done"></i>Done</span>
+                        <span><i class="imp-tl-key imp-tl-stock--low"></i>Under 2 months' stock</span>
+                        <span><i class="imp-tl-key imp-tl-stock--out"></i>Out of stock</span>
+                    </div>
+                </div>`;
+            })();
+
             const upcomingSectionHtml = `
                 <div class="cat-section imp-upcoming-card-section">
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;gap:0.75rem">
@@ -2975,6 +3063,7 @@ const Warehouse = (() => {
                     </div>
                     <div id="imp-chart-wrap">${buildForecastChart(rows, scenario, allShips)}</div>
                 </div>
+                ${shipTimelineHtml}
 
                 <div class="cat-section imp-table-card" style="padding-bottom:0">
                     <div class="imp-table-head">
@@ -3706,7 +3795,7 @@ const Warehouse = (() => {
             if (acSignal.aborted) return;
 
             // Incoming cell in forecast table → jump to shipment detail
-            const incomingLink = e.target.closest('.imp-incoming-link');
+            const incomingLink = e.target.closest('.imp-incoming-link, .imp-tl-ship');
             if (incomingLink) {
                 const s = config.shipments.find(sh => sh.id === incomingLink.dataset.shipId);
                 if (s) { renderShipDetail(s); return; }
