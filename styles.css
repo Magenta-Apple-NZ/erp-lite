@@ -7322,3 +7322,17 @@ button.imp-tl-name:hover strong { color: #1d4ed8; }
 .imp-tl-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 0.75rem; font-size: 0.75rem; color: #475569; }
 .imp-tl-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .imp-tl-key { position: static; display: inline-block; width: 14px; height: 10px; border-radius: 3px; border: 0; }
+
+/* Imports → Forecast on a phone: the Stock Trajectory header wraps — the
+   month range and scenario buttons drop under the title instead of
+   pushing the page sideways. */
+@media (max-width: 640px) {
+    .imp-chart-card .cat-section-head { flex-wrap: wrap; gap: 0.6rem; }
+    .imp-chart-card .cat-section-head > div:first-child { min-width: 0; }
+    .imp-chart-card .cat-actions { width: 100%; }
+    .imp-range-wrap { flex-wrap: wrap; max-width: 100%; }
+    .imp-range-inp { min-width: 0; max-width: 9.5rem; }
+    .imp-scenario-wrap { max-width: 100%; }
+    .imp-scenario-btn { padding: 0.3rem 0.5rem; }
+}
+
