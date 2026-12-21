@@ -7336,3 +7336,19 @@ button.imp-tl-name:hover strong { color: #1d4ed8; }
     .imp-scenario-btn { padding: 0.3rem 0.5rem; }
 }
 
+/* Orders: tick orders and set their status in one go (orders.js renderList) */
+.order-sel, .order-sel-all { width: 16px; height: 16px; margin: 0 10px 0 0; vertical-align: -3px; cursor: pointer; accent-color: #2563eb; }
+.orders-bulk { position: fixed; left: 16px; right: 16px; bottom: 16px; width: fit-content; margin: 0 auto; z-index: 60; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 10px 14px; background: #0f172a; color: #f8fafc; border-radius: 12px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.3); font-size: 0.85rem; }
+.orders-bulk[hidden] { display: none; }
+.orders-bulk-count { font-weight: 700; white-space: nowrap; }
+.orders-bulk-label { color: #94a3b8; white-space: nowrap; }
+.orders-bulk-stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.orders-bulk-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid #334155; border-radius: 8px; background: #1e293b; color: #f8fafc; font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.orders-bulk-btn:hover { background: #334155; }
+.orders-bulk-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.orders-bulk .orders-bulk-clear { color: #93c5fd; }
+.orders-bulk-busy { color: #cbd5e1; }
+.orders-bulk-note { flex-basis: 100%; color: #fca5a5; font-size: 0.78rem; }
+body.orders-bulk-open #orders-list-body { padding-bottom: 96px; }
+body.orders-bulk-open .orders-new-fab { display: none; }
+@media (max-width: 640px) { body.orders-bulk-open #orders-list-body { padding-bottom: 170px; } }

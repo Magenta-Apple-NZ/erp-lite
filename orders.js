@@ -293,7 +293,8 @@ const Orders = (() => {
             <button class="btn-secondary btn-sm" id="orders-remittance" title="Upload a customer remittance PDF and post its payments + rebates to Xero" style="display:none">Remittance…</button>
         </div>
         <a href="#orders/new" class="orders-new-fab" aria-label="New order" title="New order">+</a>
-        <div id="orders-list-body"><div class="orders-loading">Loading…</div></div>`;
+        <div id="orders-list-body"><div class="orders-loading">Loading…</div></div>
+        <div class="orders-bulk" id="orders-bulk" hidden></div>`;
 
         await checkXeroStatus();
 
@@ -325,7 +326,89 @@ const Orders = (() => {
 
         function renderTable() {
             renderOrdersTable(applyFilters());
+            drawBulkBar();
         }
+
+        // ── Multi-select: tick orders, then set their status in one go ──
+        // Each order is changed in turn through the same PATCH the order
+        // page's status dropdown uses (activity log, sales history, Void's
+        // rules). Warehouse logins can't change status, so they get none.
+        const canBulk = !isWarehouseRole();
+        const selected = new Set();
+        let bulkBusy = '', bulkNote = '';
+        function drawBulkBar() {
+            const bar = document.getElementById('orders-bulk');
+            if (!bar) return;
+            for (const id of [...selected]) if (!orders.some(o => o.id === id)) selected.delete(id);
+            body.querySelectorAll('.order-sel').forEach(cb => { cb.checked = selected.has(cb.dataset.sel); });
+            const shown = [...body.querySelectorAll('.order-sel')];
+            const all = document.getElementById('order-sel-all');
+            if (all) {
+                const n = shown.filter(cb => cb.checked).length;
+                all.checked = n > 0 && n === shown.length;
+                all.indeterminate = n > 0 && n < shown.length;
+            }
+            bar.hidden = !canBulk || !selected.size;
+            document.body.classList.toggle('orders-bulk-open', !bar.hidden);
+            if (bar.hidden) return;
+            bar.innerHTML = `
+                <span class="orders-bulk-count">${selected.size} selected</span>
+                ${bulkNote && !bulkBusy ? `<span class="orders-bulk-note">${escHtml(bulkNote)}</span>` : ''}
+                ${bulkBusy ? `<span class="orders-bulk-busy">${escHtml(bulkBusy)}</span>` : `
+                <span class="orders-bulk-label">Set status</span>
+                <span class="orders-bulk-stages">${STATUS_STAGES.map(st => `<button type="button" class="orders-bulk-btn" data-bulk-status="${st.value}"><i class="orders-bulk-dot" style="background:${STATUS_COLOURS[st.value] || '#94a3b8'}"></i>${escHtml(statusLabelForRole(st.value) || st.label)}</button>`).join('')}</span>
+                <button type="button" class="btn-link orders-bulk-clear" data-bulk-clear>Clear</button>`}`;
+        }
+        async function bulkSetStatus(status) {
+            const ids = [...selected];
+            const picked = orders.filter(o => ids.includes(o.id) && o.status !== status);
+            const label = (STATUS_STAGES.find(st => st.value === status) || {}).label || status;
+            if (!picked.length) { showToast(`Already ${label}`); return; }
+            if (status === 'void') {
+                const invoiced = picked.filter(o => o.xeroInvoiceNumber).map(o => o.xeroInvoiceNumber);
+                if (!confirm(`Void ${picked.length} order${picked.length === 1 ? '' : 's'}?\n\nThey come off sales history and stock, and can't be sent to Xero. Change the status back to undo.${invoiced.length ? `\n\nTheir Xero invoices (${invoiced.join(', ')}) are not changed — void them in Xero too.` : ''}`)) return;
+            } else if (!confirm(`Set ${picked.length} order${picked.length === 1 ? '' : 's'} to ${label}?`)) return;
+            const failed = [];
+            for (let i = 0; i < picked.length; i++) {
+                bulkBusy = `Updating ${i + 1} of ${picked.length}…`;
+                drawBulkBar();
+                const o = picked[i];
+                try {
+                    const updated = await api('/api/orders/' + o.id, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ status, event: { action: 'Status changed', detail: `${picked.length} orders at once` } }),
+                    });
+                    Object.assign(o, updated);
+                } catch (err) {
+                    failed.push(`${o.id}: ${err.message}`);
+                }
+            }
+            bulkBusy = '';
+            const done = picked.length - failed.length;
+            // Untick every order now at that status (including any that already were).
+            for (const id of [...selected]) if (orders.find(x => x.id === id)?.status === status) selected.delete(id);
+            renderTable();
+            bulkNote = failed.length ? `${done} of ${picked.length} set to ${label}. Still ticked, not changed: ${failed.join(' · ')}` : '';
+            drawBulkBar();
+            if (!failed.length) showToast(`${done} order${done === 1 ? '' : 's'} set to ${label}`);
+        }
+        document.getElementById('orders-bulk')?.addEventListener('click', e => {
+            if (bulkBusy) return;
+            bulkNote = '';
+            const b = e.target.closest('[data-bulk-status]');
+            if (b) { bulkSetStatus(b.dataset.bulkStatus); return; }
+            if (e.target.closest('[data-bulk-clear]')) { selected.clear(); drawBulkBar(); }
+        });
+        body.addEventListener('change', e => {
+            const cb = e.target.closest('.order-sel');
+            if (cb) { cb.checked ? selected.add(cb.dataset.sel) : selected.delete(cb.dataset.sel); drawBulkBar(); return; }
+            if (e.target.id === 'order-sel-all') {
+                const on = e.target.checked;
+                body.querySelectorAll('.order-sel').forEach(c => { on ? selected.add(c.dataset.sel) : selected.delete(c.dataset.sel); });
+                drawBulkBar();
+            }
+        });
 
         ['filter-customer', 'filter-branch', 'filter-status'].forEach(id => {
             const el = document.getElementById(id);
@@ -386,7 +469,7 @@ const Orders = (() => {
                 <table class="orders-table">
                     <thead>
                         <tr>
-                            <th>Order</th>
+                            <th>${canBulk ? '<input type="checkbox" class="order-sel-all" id="order-sel-all" aria-label="Select every order shown">' : ''}Order</th>
                             <th>Customer</th>
                             <th>Ship To</th>
                             <th>PO</th>
@@ -402,7 +485,7 @@ const Orders = (() => {
                         ${els.map(o => {
                             return `
                         <tr class="order-row" data-id="${o.id}">
-                            <td class="order-id">${o.id}</td>
+                            <td class="order-id">${canBulk ? `<input type="checkbox" class="order-sel" data-sel="${escHtml(o.id)}" aria-label="Select ${escHtml(o.id)}"${selected.has(o.id) ? ' checked' : ''}>` : ''}${o.id}</td>
                             <td>${escHtml(o.customer.name)}</td>
                             <td class="order-ship-to">${escHtml(o.shipTo?.branch || '—')}</td>
                             <td class="order-po">${escHtml(o.poNumber || '—')}</td>
@@ -521,6 +604,7 @@ const Orders = (() => {
                 return;
             }
             if (e.target.closest('.overflow-menu')) return;
+            if (e.target.closest('.order-sel, .order-sel-all')) return;   // ticking a row doesn't open it
             const row = e.target.closest('tr.order-row');
             if (row) {
                 // Admin defaults to the edit form; warehouse to the packing slip.
