@@ -4,7 +4,11 @@
 //
 // Auth: X-Hub-Key (HUB_WEBHOOK_KEY), like /api/orders/inbound — it needs the
 // same Cloudflare Access bypass.
-// Body (JSON): { data: <base64 PDF, no data: prefix>, filename?, source? }
+// Body (JSON): { data: <base64 PDF, no data: prefix>, filename?, source?, from?, dryRun? }
+// from: the sender's address (else read from source) — a chain customer's
+// POs go to its Xero contact (orders/_customers.js). dryRun: true reads the
+// PDF and returns the order it would make, and any order it duplicates,
+// without saving anything.
 // Replies 201 { id, status, poNumber, lines, unmatched } for a new order;
 // 200 { duplicate: true, id } when that same PDF, or an order with that PO
 // number, has already come in (a retry or a re-sent email never makes a
@@ -30,24 +34,25 @@ export async function onRequestPost({ env, request }) {
         // The same PDF twice → the order it made the first time (while it exists).
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
         const pdfKey = 'po-pdf:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+        const dryRun = body.dryRun === true;
         const seen = await env.ORDERS_KV.get(pdfKey);
-        if (seen && await env.ORDERS_KV.get('order:' + seen)) return jsonResponse({ duplicate: true, id: seen, reason: 'same PDF' });
+        const seenLive = seen && await env.ORDERS_KV.get('order:' + seen) ? seen : null;
+        if (seenLive && !dryRun) return jsonResponse({ duplicate: true, id: seenLive, reason: 'same PDF' });
 
         const fields = await extractPo(env, data, 'application/pdf');
         const items = [...(await loadItemsMap(env).catch(() => new Map())).values()];
         const source = String(body.source || 'Make · PDF read by Claude').slice(0, 60)
             + (body.filename ? ` · ${String(body.filename).slice(0, 80)}` : '');
-        const order = poToInbound(fields, items, source);
+        const order = poToInbound(fields, items, source, { from: body.from || body.source || '' });
         if (!order.lines.length) return jsonResponse({ error: 'No product lines could be read from the PDF', fields }, 422);
         if (!order.customer.name) return jsonResponse({ error: 'No customer could be read from the PDF', fields }, 422);
 
         // One order per PO: a retry, or the same PO sent twice, comes back
         // with the order that already has it.
         const po = normalisePo(order.poNumber);
-        if (po) {
-            const hit = (await loadOrders(env)).find(o => o.status !== 'void' && normalisePo(o.poNumber) === po);
-            if (hit) return jsonResponse({ duplicate: true, id: hit.id, poNumber: hit.poNumber });
-        }
+        const poHit = po ? (await loadOrders(env)).find(o => o.status !== 'void' && normalisePo(o.poNumber) === po) : null;
+        if (dryRun) return jsonResponse({ dryRun: true, order, duplicate: seenLive || (poHit && poHit.id) || null, fields });
+        if (poHit) return jsonResponse({ duplicate: true, id: poHit.id, poNumber: poHit.poNumber });
 
         const res = await inboundPost({ env, request: new Request(request.url, {
             method: 'POST',

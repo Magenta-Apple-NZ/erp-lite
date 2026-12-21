@@ -9,6 +9,7 @@ import { getValidToken, xeroHeaders, xeroErrorText, jsonResponse, errResponse, X
 import { syncSalesHistory } from '../sales-history/_writer.js';
 import { nzToday } from '../_dates.js';
 import { appendEvent } from '../orders/_events.js';
+import { applyCustomerRule } from '../orders/_customers.js';
 
 // Customer-specific payment-term rules. Each entry is matched against the
 // customer name case-insensitively as a substring. Day of 0 = due on the
@@ -64,6 +65,15 @@ export async function onRequestPost({ env, request }) {
             return errResponse('Invoice already created: ' + order.xeroInvoiceNumber, 409);
         }
         if (order.status === 'void') return errResponse('This order is void — change its status before sending it to Xero', 409);
+        // A chain customer's PO (orders/_customers.js) always invoices that
+        // customer's Xero contact — never a new contact made from a branch.
+        const ruleFix = applyCustomerRule(order);
+        if (ruleFix) {
+            Object.assign(order, ruleFix.order);
+            appendEvent(order, { action: 'Customer rule applied', kind: 'system', user: 'Hub', detail: order.customer.name, changes: ruleFix.changes }, request);
+            await env.ORDERS_KV.put('order:' + orderId, JSON.stringify(order));
+            await syncSalesHistory(env, order);
+        }
         const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         let contactId  = order.customer?.xeroContactId || '';
         let resolvedBy = null;
