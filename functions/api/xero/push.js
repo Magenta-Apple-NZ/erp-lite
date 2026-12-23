@@ -129,9 +129,10 @@ export async function onRequestPost({ env, request }) {
             }
         }
 
-        // Export orders with a new/unknown customer: create the Xero contact on the fly.
-        // This eliminates the "Cash Sale + manual remap" workaround for overseas customers.
-        if (!UUID_RE.test(contactId) && order.customer?.isExport && order.customer?.name) {
+        // Export orders with a new/unknown customer, and Cash Sale until Xero
+        // has that contact: create the Xero contact on the fly.
+        const mayCreate = order.customer?.isExport || /^cash sale$/i.test(order.customer?.name?.trim() || '');
+        if (!UUID_RE.test(contactId) && mayCreate && order.customer?.name) {
             const createResp = await fetch('https://api.xero.com/api.xro/2.0/Contacts', {
                 method: 'POST',
                 headers: xeroHeaders(token),
@@ -204,6 +205,7 @@ export async function onRequestPost({ env, request }) {
         //   Anything else   → 20th of following month
         const isExport = !!order.customer?.isExport;
         const dueDate = isExport ? today : dueDateFor(order.customer?.name, today);
+        const zeroRated = order.customer?.zeroRated ?? isExport;
 
         const invoice = {
             Type: 'ACCREC',
@@ -220,7 +222,7 @@ export async function onRequestPost({ env, request }) {
                     UnitAmount: l.unitPrice,
                 };
                 // New Zealand's zero-rated code (ZERORATEDOUTPUT is the UK one; NZ Xero refuses it).
-                if (isExport) item.TaxType = 'ZERORATED';
+                if (zeroRated) item.TaxType = 'ZERORATED';
                 if (l.sku) {
                     item.ItemCode = l.sku;
                 } else if (l.accountCode) {

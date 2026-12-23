@@ -7358,3 +7358,8 @@ body.orders-bulk-open .orders-new-fab { display: none; }
 .ostore-dot { position: absolute; right: 14px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: #f59e0b; cursor: default; outline: none; }
 .ostore-dot.is-linked { background: #16a34a; }
 .ostore-dot[data-tip]:hover::after, .ostore-dot[data-tip]:focus-visible::after { left: auto; right: -8px; }
+
+/* Orders form → GST toggle beside the GST total */
+.ogst-label { display: inline-flex; align-items: center; gap: 8px; }
+.ogst-seg { margin-bottom: 0; }
+.totals-row:has(.ogst-label) { align-items: center; }

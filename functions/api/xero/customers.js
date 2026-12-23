@@ -1,4 +1,5 @@
-// GET /api/xero/customers — return Xero contacts where IsCustomer=true
+// GET /api/xero/customers — active Xero contacts that aren't supplier-only
+// (a new contact isn't IsCustomer until its first invoice)
 // Cached in KV for 1 hour to avoid hammering the Xero API
 
 import { getValidToken, xeroHeaders, jsonResponse, errResponse, XeroAuthError } from '../_xero.js';
@@ -19,7 +20,7 @@ export async function onRequestGet({ env, request }) {
         const token = await getValidToken(env);
 
         const resp = await fetch(
-            'https://api.xero.com/api.xro/2.0/Contacts?where=IsCustomer%3D%3Dtrue&order=Name',
+            'https://api.xero.com/api.xro/2.0/Contacts?order=Name',
             { headers: xeroHeaders(token) }
         );
 
@@ -29,11 +30,14 @@ export async function onRequestGet({ env, request }) {
         }
 
         const data = await resp.json();
-        const customers = (data.Contacts || []).map(c => ({
-            xeroContactId: c.ContactID,
-            name: c.Name,
-            email: c.EmailAddress || '',
-        }));
+        const customers = (data.Contacts || [])
+            .filter(c => c.ContactStatus !== 'ARCHIVED' && !(c.IsSupplier && !c.IsCustomer))
+            .map(c => ({
+                xeroContactId: c.ContactID,
+                name: c.Name,
+                email: c.EmailAddress || '',
+                accountNumber: c.AccountNumber || '',
+            }));
 
         await env.XERO_KV.put(CACHE_KEY, JSON.stringify(customers), { expirationTtl: CACHE_TTL });
         return jsonResponse(customers);

@@ -221,7 +221,7 @@ const Orders = (() => {
         { key: 'productCost', label: 'Product Cost',           get: o => '$' + fmt(orderProductCost(o)) },
         { key: 'freightCost', label: 'Freight Cost',           get: o => '$' + fmt(orderFreightCost(o)) },
         { key: 'netCost',     label: 'Net Cost (excl. GST)',   get: o => '$' + fmt(orderTotal(o)) },
-        { key: 'totalCost',   label: 'Total Cost (incl. GST)', get: o => '$' + fmt(orderTotal(o) * 1.15) },
+        { key: 'totalCost',   label: 'Total Cost (incl. GST)', get: o => '$' + fmt(orderTotal(o) * (zeroRatedOf(o) ? 1 : 1.15)) },
     ];
     const ORDER_COLS_KEY = 'hub-orders-cols';
     function getOrderCols() {
@@ -705,7 +705,20 @@ const Orders = (() => {
         <input type="hidden" id="customer-is-export" value="${selectedIsExport ? '1' : ''}">`;
     }
 
+    // The Xero contact behind a preset chip: exact name, then a name that
+    // contains it, then the account number — only when the preset has one
+    // (a blank code matched the first contact with no account number).
+    function presetContactId(preset, customers) {
+        const want = preset.xeroName.toLowerCase();
+        const code = (preset.xeroCode || '').toUpperCase();
+        const match = customers.find(c => c.name.toLowerCase() === want)
+            || customers.find(c => c.name.toLowerCase().includes(want))
+            || (code ? customers.find(c => (c.accountNumber || '').toUpperCase() === code) : null);
+        return match ? match.xeroContactId : '';
+    }
+
     function wireCustomerSection(customers) {
+        wireGstToggle();
         document.querySelectorAll('input[name="customer-preset"]').forEach(radio => {
             radio.addEventListener('change', () => {
                 const otherWrap = document.getElementById('customer-other-wrap');
@@ -716,6 +729,7 @@ const Orders = (() => {
                 radio.closest('.customer-preset-opt').classList.add('selected');
 
                 const exportInput = document.getElementById('customer-is-export');
+                setZeroRated(radio.value === 'export');
                 if (radio.value === 'export') {
                     otherWrap.style.display = '';
                     idInput.value = '';
@@ -742,10 +756,7 @@ const Orders = (() => {
                 nameInput.value = preset.xeroName;
 
                 // Match by exact xeroName first, then partial, then xeroCode
-                const match = customers.find(c => c.name.toLowerCase() === preset.xeroName.toLowerCase())
-                    || customers.find(c => c.name.toLowerCase().includes(preset.xeroName.toLowerCase()))
-                    || customers.find(c => (c.accountNumber || '').toUpperCase() === preset.xeroCode);
-                idInput.value = match ? match.xeroContactId : '';
+                idInput.value = presetContactId(preset, customers);
             });
         });
 
@@ -757,10 +768,7 @@ const Orders = (() => {
         if (checked && checked.value !== 'other' && checked.value !== 'export') {
             const preset = CUSTOMER_PRESETS.find(p => p.key === checked.value);
             if (preset) {
-                const match = customers.find(c => c.name.toLowerCase() === preset.xeroName.toLowerCase())
-                    || customers.find(c => c.name.toLowerCase().includes(preset.xeroName.toLowerCase()))
-                    || customers.find(c => (c.accountNumber || '').toUpperCase() === preset.xeroCode);
-                document.getElementById('customer-id').value = match ? match.xeroContactId : '';
+                document.getElementById('customer-id').value = presetContactId(preset, customers);
                 document.getElementById('customer-name-val').value = preset.xeroName;
             }
         }
@@ -1110,9 +1118,15 @@ const Orders = (() => {
                         <span id="form-total">$0.00</span>
                     </div>
                     <div class="totals-row">
-                        <span>GST (15%)</span>
+                        <span class="ogst-label">GST
+                            <span class="onum-seg ogst-seg" id="ogst-seg">
+                                <button type="button" data-gst="15" class="${zeroRatedOf(defaults) ? '' : 'on'}">15%</button>
+                                <button type="button" data-gst="0" class="${zeroRatedOf(defaults) ? 'on' : ''}">Zero-rated</button>
+                            </span>
+                        </span>
                         <span id="form-gst">$0.00</span>
                     </div>
+                    <input type="hidden" id="order-zero-rated" value="${zeroRatedOf(defaults) ? '1' : ''}">
                     <div class="totals-row totals-grand totals-gst-border">
                         <span>Total incl. GST</span>
                         <span id="form-total-gst">$0.00</span>
@@ -1199,27 +1213,28 @@ const Orders = (() => {
         const nameInput = document.getElementById('customer-name-val');
         if (!searchEl || !dropdown) return;
 
-        searchEl.addEventListener('input', () => {
-            nameInput.value = searchEl.value;
-            idInput.value = '';
+        const show = () => {
             const q = searchEl.value.toLowerCase().trim();
-            if (!q) { dropdown.style.display = 'none'; return; }
-            const matches = customers.filter(c => c.name.toLowerCase().includes(q)).slice(0, 8);
+            const words = q.split(/\s+/).filter(Boolean);
+            const matches = customers.filter(c => words.every(w => c.name.toLowerCase().includes(w))).slice(0, 10);
             if (!matches.length) { dropdown.style.display = 'none'; return; }
             dropdown.innerHTML = matches.map(c =>
                 `<div class="customer-option" data-id="${c.xeroContactId}" data-name="${escHtml(c.name)}">${escHtml(c.name)}</div>`
             ).join('');
             dropdown.style.display = '';
+        };
+        searchEl.addEventListener('input', () => {
+            nameInput.value = searchEl.value;
+            idInput.value = '';
+            show();
         });
+        searchEl.addEventListener('focus', show);
 
         dropdown.addEventListener('mousedown', e => {
             const opt = e.target.closest('.customer-option');
             if (!opt) return;
-            // Don't inject a Xero UUID into an export-mode free-text field
-            if (document.getElementById('customer-is-export')?.value === '1') {
-                dropdown.style.display = 'none';
-                return;
-            }
+            // Export orders can pick an existing Xero contact too; a typed name
+            // that matches nothing is created in Xero on push.
             searchEl.value = opt.dataset.name;
             idInput.value = opt.dataset.id;
             nameInput.value = opt.dataset.name;
@@ -1631,7 +1646,7 @@ const Orders = (() => {
             const price = parseFloat(tr.querySelector('.line-price').value) || 0;
             subtotal += qty * price;
         });
-        const gst = subtotal * 0.15;
+        const gst = document.getElementById('order-zero-rated')?.value === '1' ? 0 : subtotal * 0.15;
         const elSub  = document.getElementById('form-total');
         const elGst  = document.getElementById('form-gst');
         const elIncl = document.getElementById('form-total-gst');
@@ -1700,12 +1715,35 @@ const Orders = (() => {
 
     function getCustomerFromForm() {
         const isExport = document.getElementById('customer-is-export')?.value === '1';
+        const zeroRated = document.getElementById('order-zero-rated')?.value === '1';
         return {
             xeroContactId: document.getElementById('customer-id')?.value || '',
             name: document.getElementById('customer-name-val')?.value.trim() ||
                   document.getElementById('customer-search')?.value.trim() || '',
             ...(isExport && { isExport: true }),
+            zeroRated,
         };
+    }
+
+    // Zero-rated GST: the order's own choice, else on for export orders.
+    function zeroRatedOf(order) {
+        const c = order?.customer;
+        return c?.zeroRated ?? !!c?.isExport;
+    }
+
+    function setZeroRated(on) {
+        const inp = document.getElementById('order-zero-rated');
+        if (!inp) return;
+        inp.value = on ? '1' : '';
+        document.querySelectorAll('#ogst-seg [data-gst]').forEach(b => b.classList.toggle('on', (b.dataset.gst === '0') === on));
+        updateFormTotal();
+    }
+
+    function wireGstToggle() {
+        document.getElementById('ogst-seg')?.addEventListener('click', e => {
+            const b = e.target.closest('[data-gst]');
+            if (b) setZeroRated(b.dataset.gst === '0');
+        });
     }
 
     function showFormError(msg) {
