@@ -506,13 +506,22 @@ export function computeLevels(world, asOf) {
 
 // Daily on-hand series for one item over [from, to], plus the events that
 // moved it, for the trajectory chart. Each point is as-at end of that day.
+// Movements minus reversed pairs: a reversed movement and the correction
+// that reverses it move nothing together, so views leave both out (both stay
+// on file in stock:movements).
+export function liveMovements(moves = []) {
+    const ids = new Set(moves.map(m => m.id));
+    const reversed = new Set(moves.filter(m => m.type === 'correction' && m.correctsId && ids.has(m.correctsId)).map(m => m.correctsId));
+    return moves.filter(m => !reversed.has(m.id) && !(m.type === 'correction' && reversed.has(m.correctsId)));
+}
+
 export function historyFor(item, world, from, to) {
     const series = [];
     for (let d = from; d <= to; d = addDays(d, 1)) {
         series.push({ date: d, onHand: onHandFor(item, world, d).onHand });
     }
     const events = [
-        ...(world.movements?.[item.id] || []).filter(m => inRange(m.date, addDays(from, -1), to))
+        ...liveMovements(world.movements?.[item.id] || []).filter(m => inRange(m.date, addDays(from, -1), to))
             .map(m => ({ date: m.date, kind: m.type, qty: Number(m.qty) || 0, note: m.reason || '' })),
         ...(item.id === SHIPMENT_PRODUCT_ID
             ? receipts({ shipments: world.shipments, from: addDays(from, -1), to, epoch: world.settings?.stockEpoch })
@@ -908,12 +917,8 @@ export function auditFor(item, world, { from = null, to }) {
     }
     // A reversed movement and the correction that reverses it are left out:
     // together they move nothing (both stay on file in stock:movements).
-    const moves = world.movements?.[item.id] || [];
-    const ids = new Set(moves.map(m => m.id));
-    const reversed = new Set(moves.filter(m => m.type === 'correction' && m.correctsId && ids.has(m.correctsId)).map(m => m.correctsId));
-    for (const m of moves) {
+    for (const m of liveMovements(world.movements?.[item.id] || [])) {
         if (!inRange(m.date, before, to)) continue;
-        if (reversed.has(m.id) || (m.type === 'correction' && reversed.has(m.correctsId))) continue;
         ev.push({ date: m.date, order: 2, kind: m.type, ref: m.id, label: m.type === 'receipt' ? 'Delivery received' : m.type[0].toUpperCase() + m.type.slice(1),
                   qty: Number(m.qty) || 0, note: m.reason || '', by: m.createdBy || null, postedAt: m.createdAt || null,
                   ...(m.correctsId ? { correctsId: m.correctsId } : {}) });

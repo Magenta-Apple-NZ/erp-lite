@@ -7363,3 +7363,7 @@ body.orders-bulk-open .orders-new-fab { display: none; }
 .ogst-label { display: inline-flex; align-items: center; gap: 8px; }
 .ogst-seg { margin-bottom: 0; }
 .totals-row:has(.ogst-label) { align-items: center; }
+
+/* Stock → Trajectory: scenario and range toggles sit inline in the header */
+.stk2-traj-seg { margin: 0; }
+.stk2-traj-seg .stk2-seg-btn { padding: 0.25rem 0.7rem; font-size: 0.78rem; }

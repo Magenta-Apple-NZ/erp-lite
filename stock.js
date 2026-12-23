@@ -155,14 +155,13 @@ const Stock = (() => {
         <div class="cat-section stk2-section">
             <div class="cat-section-head">
                 <div>
-                    <h2 class="cat-title">Trajectory <span class="cat-sub" style="font-weight:400">· actual since the count, projected 12 months ahead</span></h2>
-                    <p class="cat-sub" style="margin:0">Solid = actual on hand; dashed = month-end projection on the same seasonal curve and scenarios as the Imports forecast, with shipments landing in their ETA month.</p>
+                    <h2 class="cat-title" data-tip="Solid: actual on hand each day since the count. Dashed: month-end projection on the Imports forecast's seasonal curve, with shipments landing in their ETA month.">Trajectory</h2>
                 </div>
                 <div class="stk2-traj-ctl">
                     ${key.length > 1 ? key.map((k, i) => `<button class="imp-view-btn${i === 0 ? ' active' : ''}" data-traj="${escHtml(k.id)}">${escHtml(k.name)}</button>`).join('') : ''}
-                    <select id="stk2-traj-sc" class="stk2-select" title="Sales scenario — same as the Imports forecast"><option value="avg">Average</option><option value="good">Good +10%</option><option value="great" selected>Great +20%</option></select>
-                    <select id="stk2-traj-range" class="stk2-select" title="How far ahead to project"><option value="13">Rolling 13 months</option><option value="36">Rolling 36 months</option></select>
-                    <button class="imp-view-btn" id="stk2-traj-table-btn" title="Show the numbers">Table</button>
+                    <div class="stk2-seg stk2-traj-seg" id="stk2-traj-sc">${[['avg', 'Average'], ['good', 'Good'], ['great', 'Great']].map(([v, l]) => `<button type="button" class="stk2-seg-btn${v === 'great' ? ' active' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+                    <div class="stk2-seg stk2-traj-seg" id="stk2-traj-range">${[[13, '12 mo'], [36, '3 yr']].map(([v, l]) => `<button type="button" class="stk2-seg-btn${v === 13 ? ' active' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+                    <button class="imp-view-btn" id="stk2-traj-table-btn">Table</button>
                 </div>
             </div>
             <div class="stk2-traj-wrap"><canvas id="stk2-traj" height="220"></canvas></div>
@@ -213,8 +212,14 @@ const Stock = (() => {
             body.querySelectorAll('[data-traj]').forEach(x => x.classList.toggle('active', x === b));
             drawTraj();
         }));
-        body.querySelector('#stk2-traj-sc').addEventListener('change', e => { scenario = e.target.value; drawTraj(); });
-        body.querySelector('#stk2-traj-range').addEventListener('change', async e => { months = Number(e.target.value) || 13; await loadHistories(); drawTraj(); });
+        const segPick = (id, fn) => body.querySelector(id).addEventListener('click', async e => {
+            const b = e.target.closest('[data-v]');
+            if (!b || b.classList.contains('active')) return;
+            b.parentElement.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('active', x === b));
+            await fn(b.dataset.v);
+        });
+        segPick('#stk2-traj-sc', v => { scenario = v; drawTraj(); });
+        segPick('#stk2-traj-range', async v => { months = Number(v) || 13; await loadHistories(); drawTraj(); });
         body.querySelector('#stk2-traj-table-btn').addEventListener('click', e => {
             const t = body.querySelector('#stk2-traj-table');
             t.hidden = !t.hidden; e.currentTarget.classList.toggle('active', !t.hidden);
@@ -283,72 +288,115 @@ const Stock = (() => {
     // Month-end date for a 'YYYY-MM'.
     const monthEnd = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
 
+    // Days since 1970 for a 'YYYY-MM-DD', so actual days and projected
+    // month-ends sit on one true calendar axis (a category axis gave every
+    // day and every month the same width).
+    const dayNum = d => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86400000;
+    const dayStr = n => new Date(n * 86400000).toISOString().slice(0, 10);
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
     function drawTrajectory(canvas, key, histories, selectedId, lv, scenario = 'avg') {
         if (!canvas || typeof Chart === 'undefined') return;
         const p = palette();
         const SC_LABEL = { avg: 'Average', good: 'Good +10%', great: 'Great +20%' }[scenario] || 'Average';
         const hSel = histories[selectedId] || Object.values(histories).find(h => h?.series);
-        const actualDates = (hSel?.series || []).map(s => s.date);
+        const series = hSel?.series || [];
+        const today = series[series.length - 1]?.date;
         const proj = hSel?.projection && !hSel.projection.beforeEpoch ? hSel.projection : null;
-        const projDates = proj ? proj.months.map(monthEnd) : [];
-        const labels = actualDates.concat(projDates);
-        const today = actualDates[actualDates.length - 1];
         const sel = lv.items.find(i => i.id === selectedId);
         const datasets = [];
+        let xMin = Infinity, xMax = -Infinity;
         for (const k of key) {
             const h = histories[k.id];
             const on = k.id === selectedId;
+            const actual = (h?.series || []).filter(s => s.onHand != null).map(s => ({ x: dayNum(s.date), y: s.onHand }));
+            actual.forEach(pt => { xMin = Math.min(xMin, pt.x); xMax = Math.max(xMax, pt.x); });
             datasets.push({
-                label: k.name,
-                data: labels.map(d => h?.series?.find(s => s.date === d)?.onHand ?? null),
+                label: k.name, data: actual,
                 borderColor: on ? p.accent : p.dim, borderWidth: on ? 2 : 1.5,
                 pointRadius: 0, pointHoverRadius: 4, pointHoverBackgroundColor: on ? p.accent : p.dim,
-                tension: 0, spanGaps: false, order: on ? 0 : 1,
+                tension: 0, order: on ? 0 : 1,
             });
             const pj = h?.projection && !h.projection.beforeEpoch ? h.projection : null;
-            if (pj) {
-                const lastActual = h.series[h.series.length - 1]?.onHand ?? null;
-                const byDate = Object.fromEntries((pj.scenarios[scenario] || pj.scenarios.avg).map(m => [monthEnd(m.ym), m.closing]));
+            const last = actual[actual.length - 1];
+            if (pj && last) {
+                const pts = [last].concat((pj.scenarios[scenario] || pj.scenarios.avg)
+                    .map(m => ({ x: dayNum(monthEnd(m.ym)), y: m.closing }))
+                    .filter(pt => pt.x > last.x && pt.y != null));
+                pts.forEach(pt => { xMax = Math.max(xMax, pt.x); });
                 datasets.push({
-                    label: k.name + ' · projected (' + SC_LABEL + ')',
-                    data: labels.map(d => d === today ? lastActual : (byDate[d] ?? null)),
+                    label: k.name + ' · projected (' + SC_LABEL + ')', data: pts,
                     borderColor: on ? p.accent : p.dim, borderWidth: on ? 2 : 1.5, borderDash: [6, 4],
-                    pointRadius: labels.map(d => byDate[d] != null ? 2.5 : 0), pointHoverRadius: 4, pointBackgroundColor: on ? p.accent : p.dim,
-                    tension: 0, spanGaps: true, order: on ? 0 : 1,
+                    pointRadius: 0, pointHoverRadius: 4, pointHoverBackgroundColor: on ? p.accent : p.dim,
+                    tension: 0, order: on ? 0 : 1,
                 });
             }
         }
+        // The axis spans the history window even where on hand is unknown.
+        if (series.length) { xMin = Math.min(xMin, dayNum(series[0].date)); xMax = Math.max(xMax, dayNum(series[series.length - 1].date)); }
+        if (!isFinite(xMin)) { const t = dayNum(new Date().toISOString().slice(0, 10)); xMin = t - 30; xMax = t; }
+        // Month-start ticks, every 1/2/3/6 months so they fit the width;
+        // steps divide 12 so January (labelled with its year) always shows.
+        const monthStarts = [];
+        for (let d = dayStr(xMin).slice(0, 8) + '01'; dayNum(d) <= xMax; ) {
+            if (dayNum(d) >= xMin) monthStarts.push(dayNum(d));
+            const y = +d.slice(0, 4), m = +d.slice(5, 7);
+            d = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+        }
+        const fit = Math.max(2, Math.floor((canvas.parentElement?.clientWidth || 600) / 56));
+        const step = [1, 2, 3, 6, 12].find(n => monthStarts.length / n <= fit) || 12;
+        const ticks = monthStarts.filter((v, i) => (+dayStr(v).slice(5, 7) - 1) % step === 0 || (i === 0 && step === 1));
+        const tickLabel = v => {
+            const d = dayStr(v), m = +d.slice(5, 7);
+            return MON[m - 1] + (m === 1 || v === ticks[0] ? ' ' + d.slice(2, 4) : '');
+        };
         const annotations = {};
+        const flagLabel = { display: true, position: 'end', backgroundColor: 'rgba(255,255,255,0.92)', color: p.ink, font: { size: 10 }, padding: { x: 4, y: 2 }, borderRadius: 3 };
         if (today) {
-            annotations.today = { type: 'line', xMin: today, xMax: today, borderColor: p.base, borderWidth: 1,
+            annotations.today = { type: 'line', xMin: dayNum(today), xMax: dayNum(today), borderColor: p.base, borderWidth: 1,
                 label: { display: true, content: 'Today', position: 'start', backgroundColor: 'transparent', color: p.ink, font: { size: 10 } } };
         }
         if (proj && sel && sel.id === SHIPMENT_PRODUCT_ID) {
             (proj.scenarios[scenario] || proj.scenarios.avg).forEach((m, i) => {
                 if (!m.incoming) return;
-                annotations['in' + i] = { type: 'line', xMin: monthEnd(m.ym), xMax: monthEnd(m.ym), borderColor: p.annot, borderWidth: 1, borderDash: [2, 3],
-                    label: { display: true, content: `+${fmtNum(m.incoming)} landing`, position: 'end', backgroundColor: 'transparent', color: p.ink, font: { size: 10 }, rotation: -90 } };
+                const x = dayNum(monthEnd(m.ym));
+                annotations['in' + i] = { type: 'line', xMin: x, xMax: x, borderColor: p.annot, borderWidth: 1, borderDash: [2, 3],
+                    label: { ...flagLabel, content: `+${fmtNum(m.incoming)} landing` } };
             });
         }
-        (histories[selectedId]?.events || []).forEach((ev, i) => {
-            if (!labels.includes(ev.date) || ev.kind === 'count') return;
-            annotations['ev' + i] = { type: 'line', xMin: ev.date, xMax: ev.date, borderColor: p.annot, borderWidth: 1, borderDash: [2, 3],
-                label: { display: true, content: `${ev.kind === 'receipt' ? 'Received' : ev.kind} ${ev.qty > 0 ? '+' : ''}${fmtNum(ev.qty)}`, position: 'end', backgroundColor: 'transparent', color: p.ink, font: { size: 10 }, rotation: -90 } };
+        // One marker per day: same-day events add up instead of overprinting.
+        const evByDay = {};
+        for (const ev of histories[selectedId]?.events || []) {
+            if (ev.kind === 'count' || !today || ev.date > today) continue;
+            const x = dayNum(ev.date);
+            if (x < xMin) continue;
+            const kind = ev.kind === 'receipt' ? 'Received' : ev.kind[0].toUpperCase() + ev.kind.slice(1);
+            const e = evByDay[x] || (evByDay[x] = { qty: 0, kinds: new Set() });
+            e.qty += Number(ev.qty) || 0; e.kinds.add(kind);
+        }
+        Object.entries(evByDay).forEach(([x, e], i) => {
+            if (!e.qty) return;
+            annotations['ev' + i] = { type: 'line', xMin: +x, xMax: +x, borderColor: p.annot, borderWidth: 1, borderDash: [2, 3],
+                label: { ...flagLabel, content: `${[...e.kinds].join(' + ')} ${e.qty > 0 ? '+' : ''}${fmtNum(e.qty)}` } };
         });
         if (trajectoryChart) { trajectoryChart.destroy(); trajectoryChart = null; }
         trajectoryChart = new Chart(canvas.getContext('2d'), {
             type: 'line',
-            data: { labels, datasets },
+            data: { datasets },
             options: {
-                responsive: true, maintainAspectRatio: false, animation: false,
-                interaction: { mode: 'index', intersect: false },
+                responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+                interaction: { mode: 'nearest', axis: 'x', intersect: false },
                 plugins: {
                     legend: { display: true, position: 'bottom', labels: { boxWidth: 10, boxHeight: 2, color: p.ink, font: { size: 11 }, usePointStyle: false } },
-                    tooltip: { callbacks: { title: it => fmtDate(it[0].label), label: it => ` ${it.dataset.label}: ${it.raw == null ? '—' : fmtNum(it.raw) + ' ' + (sel?.unit || 'kg')}` } },
+                    tooltip: { callbacks: {
+                        title: it => { const d = dayStr(it[0].parsed.x); return it[0].dataset.borderDash ? 'End of ' + MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : fmtDate(d); },
+                        label: it => ` ${it.dataset.label}: ${fmtNum(it.parsed.y)} ${sel?.unit || 'kg'}` } },
                     annotation: { annotations },
                 },
                 scales: {
-                    x: { grid: { display: false }, border: { color: p.base }, ticks: { color: p.ink, maxTicksLimit: 7, callback: (v, i) => { const d = labels[i]; return d ? fmtDate(d).replace(/ \d{4}$/, '') : ''; } } },
+                    x: { type: 'linear', min: xMin, max: xMax, grid: { display: false }, border: { color: p.base },
+                         afterBuildTicks: sc => { sc.ticks = ticks.map(v => ({ value: v })); },
+                         ticks: { color: p.ink, autoSkip: false, maxRotation: 0, callback: v => tickLabel(v) } },
                     y: { beginAtZero: true, grid: { color: p.grid }, border: { display: false }, ticks: { color: p.ink, callback: v => fmtNum(v) }, title: { display: true, text: sel?.unit || 'kg', color: p.ink } },
                 },
             },

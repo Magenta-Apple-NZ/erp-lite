@@ -823,3 +823,14 @@ test('a month set by hand replaces the seasonal figure as-is in every scenario; 
     const cf = consumablesForecast(w, { monthlyAvg: avg, monthOverrides: { '2026-11': 3000 }, today: '2026-10-31', months: 2 });
     assert.equal(cf.items.find(i => i.id === 'box-10kg').scenarios.good.months[1].kg, 3000);
 });
+
+test('a reversed movement and its correction drop out of the trajectory events', async () => {
+    const { liveMovements } = await import('../functions/api/stock/_engine.js');
+    const moves = [
+        { id: 'a', type: 'adjustment', qty: -2000, date: '2026-09-30' },
+        { id: 'b', type: 'correction', qty: 2000, date: '2026-09-30', correctsId: 'a' },
+        { id: 'c', type: 'adjustment', qty: 230, date: '2026-10-01' },
+    ];
+    assert.deepEqual(liveMovements(moves).map(m => m.id), ['c']);
+    assert.deepEqual(liveMovements([]), []);
+});
