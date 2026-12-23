@@ -20,6 +20,8 @@ import { loadItemsMap } from '../catalog/items.js';
 import { extractPo, poToInbound } from './_poextract.js';
 import { onRequestPost as inboundPost } from './inbound.js';
 import { loadOrders } from './_store.js';
+import { getStoresWithBootstrap } from '../catalog/stores.js';
+import { matchStore, storeLabel } from '../catalog/_storematch.js';
 
 const normalisePo = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -51,7 +53,10 @@ export async function onRequestPost({ env, request }) {
         // with the order that already has it.
         const po = normalisePo(order.poNumber);
         const poHit = po ? (await loadOrders(env)).find(o => o.status !== 'void' && normalisePo(o.poNumber) === po) : null;
-        if (dryRun) return jsonResponse({ dryRun: true, order, duplicate: seenLive || (poHit && poHit.id) || null, fields });
+        if (dryRun) {
+            const store = matchStore({ ...order.shipTo, customer: order.customer.name }, await getStoresWithBootstrap(env).catch(() => []));
+            return jsonResponse({ dryRun: true, order, store: store ? { id: store.id, name: storeLabel(store) } : null, duplicate: seenLive || (poHit && poHit.id) || null, fields });
+        }
         if (poHit) return jsonResponse({ duplicate: true, id: poHit.id, poNumber: poHit.poNumber });
 
         const res = await inboundPost({ env, request: new Request(request.url, {

@@ -8,6 +8,9 @@
 import { jsonResponse, errResponse } from '../_xero.js';
 import { extractPo, matchPoLine } from './_poextract.js';
 import { loadItemsMap } from '../catalog/items.js';
+import { getStoresWithBootstrap } from '../catalog/stores.js';
+import { matchStore } from '../catalog/_storematch.js';
+import { overrideFor } from './_customers.js';
 
 export async function onRequestPost({ env, request }) {
     try {
@@ -21,6 +24,13 @@ export async function onRequestPost({ env, request }) {
             const m = matchPoLine(l, items);
             if (m) { l.sku = m.item.id; l.matchedBy = m.how; }
         }
+        // The store the PO's branch belongs to, matched the way intake does.
+        const rule = overrideFor({ issuer: fields.issuer });
+        const branch = rule ? (fields.branchField || fields.customerName || fields.branch)
+            : [fields.customerName, fields.branch].filter(Boolean).join(' - ');
+        const store = matchStore({ branch, address: fields.shipToAddress, city: fields.shipToCity, postcode: fields.shipToPostcode,
+            customer: rule ? rule.customer.name : fields.customerName }, await getStoresWithBootstrap(env).catch(() => []));
+        if (store) fields.storeId = store.id;
         return jsonResponse({ ok: true, fields });
     } catch (e) {
         return errResponse(e.message || String(e), 500);

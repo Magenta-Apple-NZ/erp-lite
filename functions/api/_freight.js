@@ -16,6 +16,7 @@
 
 import { loadItemsMap } from './catalog/items.js';
 import { getStoresWithBootstrap } from './catalog/stores.js';
+import { matchStore } from './catalog/_storematch.js';
 
 const COURIER_MAX_BOXES = 14;   // ~1m²; above this we freight
 const BOXES_PER_PALLET  = 25;
@@ -111,8 +112,11 @@ function resolveStore(order, stores) {
     const br   = norm(order?.shipTo?.branch);
     if (!br && !cust) return null;
     const live = (stores || []).filter(s => !s.archived);
+    const byId = order?.shipTo?.storeId && live.find(s => s.id === order.shipTo.storeId);
+    if (byId) return byId;
     const sc = s => norm(s.customer), sb = s => norm(s.branch);
     return (cust && br && live.find(s => sc(s) === cust && sb(s) === br))
+        || matchStore({ ...order.shipTo, customer: order?.customer?.name }, live)
         // Portal branch names embed the store's customer label, e.g.
         // "Fruitfed Supplies Pukekohe" → customer "Fruitfed", branch "Pukekohe";
         // "Farmlands Retail - Pukekohe" → "Farmlands" / "Pukekohe". Match both

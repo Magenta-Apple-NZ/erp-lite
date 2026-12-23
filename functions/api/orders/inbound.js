@@ -8,6 +8,8 @@ import { appendEvent } from './_events.js';
 import { nextAutoId } from './_numbers.js';
 import { syncSalesHistory } from '../sales-history/_writer.js';
 import { computeAutoFreightLines } from '../_freight.js';
+import { getStoresWithBootstrap } from '../catalog/stores.js';
+import { matchStore, stampStore } from '../catalog/_storematch.js';
 
 export async function onRequestPost({ env, request }) {
     // ── Auth: shared secret ──
@@ -86,6 +88,18 @@ export async function onRequestPost({ env, request }) {
             xeroInvoiceNumber: null,
             xeroSourced:      body.xeroSourced === true || body.xero_sourced === true,
         };
+
+        // Link the ship-to to its row in Catalogue → Stores (storeId, city,
+        // postcode, phone, zones) so labels, freight and store sales work
+        // without picking the store by hand.
+        if (!order.shipTo.storeId) {
+            const stores = await getStoresWithBootstrap(env).catch(() => []);
+            const store = matchStore({ ...order.shipTo, customer: customer.name }, stores);
+            if (store) {
+                order.shipTo = stampStore(order.shipTo, store);
+                if (store.pickup) order.fulfilmentMethod = 'pickup';
+            }
+        }
 
         // Auto-add a courier freight line the way the order form would — orders
         // arriving here (e.g. PGG portal orders) never touch recalcFreight, so

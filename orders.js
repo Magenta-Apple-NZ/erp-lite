@@ -883,7 +883,8 @@ const Orders = (() => {
         // freight works). Fall back to the extracted branch/customer text.
         const branchText = [f.customerName, f.branch].filter(Boolean).join(' - ') || f.branch || '';
         set('ship-branch', branchText || f.customerName || '');
-        const store = resolveStore({ shipTo: { branch: branchText || f.branch || f.customerName || '' } }, catalogStores || []);
+        const store = (f.storeId && (catalogStores || []).find(s => s.id === f.storeId))
+            || resolveStore({ shipTo: { branch: branchText || f.branch || f.customerName || '' } }, catalogStores || []);
         if (store) {
             set('ship-branch', [store.customer, store.branch].filter(Boolean).join(' - '));
             const s = id => { const el = document.getElementById(id); return el; };
@@ -894,6 +895,7 @@ const Orders = (() => {
             if (store.zoneFreight && s('ship-zone-freight')) s('ship-zone-freight').value = store.zoneFreight;
             if (store.pickup && fm) fm.value = 'pickup'; // pickup store overrides
         }
+        paintStoreDot(catalogStores);
         const isPickup = fm && fm.value === 'pickup';
 
         // Rebuild line items from the PO. Clear existing rows first.
@@ -1024,7 +1026,8 @@ const Orders = (() => {
                         <label>Branch / Store</label>
                         ${catalogStores.length ? `
                         <div class="customer-search-wrap">
-                            <input type="text" id="ship-branch" placeholder="Search stores…" autocomplete="off" value="${escHtml(defaults.shipTo?.branch || '')}">
+                            <input type="text" id="ship-branch" class="ostore-input" placeholder="Search stores…" autocomplete="off" value="${escHtml(defaults.shipTo?.branch || '')}">
+                            <span id="ship-store-dot" class="ostore-dot" tabindex="0"></span>
                             <div id="store-dropdown" class="customer-dropdown" style="display:none"></div>
                         </div>` : `
                         <input type="text" id="ship-branch" placeholder="e.g. Martinborough Branch" value="${escHtml(defaults.shipTo?.branch || '')}">`}
@@ -1228,12 +1231,29 @@ const Orders = (() => {
         });
     }
 
+    // The dot in the Branch / Store field: green when the order is linked to
+    // a row in Catalogue → Stores (labels, freight zones, store sales), amber
+    // when it isn't. Intake links it; typing unlinks it until a store is picked.
+    function paintStoreDot(stores) {
+        const dot = document.getElementById('ship-store-dot');
+        if (!dot) return;
+        const sid = document.getElementById('ship-storeid')?.value || '';
+        const s = sid && (stores || []).find(x => x.id === sid);
+        dot.classList.toggle('is-linked', !!s);
+        dot.dataset.tip = s
+            ? `Store: ${[s.customer, s.branch].filter(Boolean).join(' — ')}${s.zoneCourier ? ' · ' + s.zoneCourier : ''}`
+            : 'Not linked to a store: pick one from the list';
+    }
+
     function wireStoreSearch(stores) {
         const input = document.getElementById('ship-branch');
         const dropdown = document.getElementById('store-dropdown');
         if (!input || !dropdown) return;
+        paintStoreDot(stores);
 
         input.addEventListener('input', () => {
+            const sidEl = document.getElementById('ship-storeid');
+            if (sidEl && sidEl.value) { sidEl.value = ''; paintStoreDot(stores); }
             const q = input.value.toLowerCase().trim();
             if (!q) { dropdown.style.display = 'none'; return; }
             // Match across customer/branch/city, sort alphabetically by
@@ -1284,6 +1304,7 @@ const Orders = (() => {
             // Capture structured store fields so courier labels need no re-keying
             const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
             setVal('ship-storeid', opt.dataset.storeid);
+            paintStoreDot(stores);
             setVal('ship-city', opt.dataset.city);
             setVal('ship-postcode', opt.dataset.postcode);
             setVal('ship-zone-courier', opt.dataset.zoneCourier);

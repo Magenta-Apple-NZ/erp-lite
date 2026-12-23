@@ -7352,3 +7352,9 @@ button.imp-tl-name:hover strong { color: #1d4ed8; }
 body.orders-bulk-open #orders-list-body { padding-bottom: 96px; }
 body.orders-bulk-open .orders-new-fab { display: none; }
 @media (max-width: 640px) { body.orders-bulk-open #orders-list-body { padding-bottom: 170px; } }
+
+/* Orders form: the store-link dot inside Branch / Store (orders.js paintStoreDot) */
+.ostore-input { padding-right: 34px !important; }
+.ostore-dot { position: absolute; right: 14px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: #f59e0b; cursor: default; outline: none; }
+.ostore-dot.is-linked { background: #16a34a; }
+.ostore-dot[data-tip]:hover::after, .ostore-dot[data-tip]:focus-visible::after { left: auto; right: -8px; }
