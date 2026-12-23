@@ -244,17 +244,41 @@ const SalesView = (() => {
         return `<div style="position:relative;height:210px;width:100%"><canvas data-chart-id="${id}"></canvas></div>`;
     }
 
-    function buildDataTable(data, mode = 'cal') {
+    // Months × years kg for the Annual Summary: the table and its CSV both read this.
+    function annualSummary(data, mode) {
         const useFy = mode === 'fy';
         const source = useFy ? toFinancialYear(data) : data;
         const years = Object.keys(source).sort();
-        if (!years.length) return '';
+        return {
+            source, years,
+            months: useFy ? FY_MO_NAMES : MO_NAMES,
+            yrLabel: yr => useFy ? `FY${String(yr).slice(-2)}` : yr,
+            yearTotals: years.map(yr => (source[yr] || []).reduce((s, v) => s + (v || 0), 0)),
+        };
+    }
 
-        const months  = useFy ? FY_MO_NAMES : MO_NAMES;
-        const yrLabel = yr => useFy ? `FY${String(yr).slice(-2)}` : yr;
-        const yearTotals = years.map(yr =>
-            (source[yr] || []).reduce((s, v) => s + (v || 0), 0)
-        );
+    // Download the Annual Summary as shown (same filters, Calendar or Financial).
+    function exportAnnualSummaryCsv(data, mode) {
+        const { source, years, months, yrLabel, yearTotals } = annualSummary(data, mode);
+        if (!years.length) return;
+        const kg = v => (v != null && v > 0) ? Math.round(v) : '';
+        const lines = [
+            ['Month', ...years.map(yrLabel)].join(','),
+            ...months.map((m, mo) => [m, ...years.map(yr => kg(source[yr]?.[mo]))].join(',')),
+            ['Total', ...yearTotals.map(t => Math.round(t))].join(','),
+        ];
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+        const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `annual-summary-kg-${mode === 'fy' ? 'financial' : 'calendar'}-${today}.csv`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    function buildDataTable(data, mode = 'cal') {
+        const { source, years, months, yrLabel, yearTotals } = annualSummary(data, mode);
+        if (!years.length) return '';
 
         const tableRows = months.map((m, mo) => {
             const cells = years.map(yr => {
@@ -273,7 +297,10 @@ const SalesView = (() => {
 
         return `
         <div class="cat-section" style="margin-bottom:1.5rem;padding-bottom:0">
-            <h2 class="cat-title" style="margin-bottom:0.75rem">Annual Summary <span style="font-size:0.78rem;font-weight:400;color:#94a3b8">kg sold</span></h2>
+            <div class="sales-chart-head">
+                <h2 class="cat-title" style="margin-bottom:0">Annual Summary <span style="font-size:0.78rem;font-weight:400;color:#94a3b8">kg sold</span></h2>
+                <button class="btn-secondary btn-sm" id="sales-sum-export" type="button">Export CSV</button>
+            </div>
             <div class="sales-table-wrap">
                 <table class="sales-table sales-data-tbl">
                     <thead>
@@ -698,6 +725,11 @@ const SalesView = (() => {
         if (typeof initCharts === 'function') initCharts(bodyEl);
         rebuildTypeSize();
         renderTopStores();
+
+        // The table is rebuilt on every filter change, so listen on its holder.
+        document.getElementById('sales-data-table')?.addEventListener('click', e => {
+            if (e.target.closest('#sales-sum-export')) exportAnnualSummaryCsv(computeChartData(), cumMode);
+        });
 
         document.getElementById('sf-chart-year')?.addEventListener('change', e => {
             chartYear = e.target.value; rebuildTypeSize();
