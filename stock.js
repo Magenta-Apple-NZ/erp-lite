@@ -295,6 +295,19 @@ const Stock = (() => {
     const dayStr = n => new Date(n * 86400000).toISOString().slice(0, 10);
     const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+    // Y-axis ticks always include 0 when the range crosses it: keep the step
+    // Chart.js chose and line the ticks up on multiples of it.
+    function zeroTicks(sc) {
+        const v = sc.ticks.map(t => t.value);
+        if (v.length < 2 || sc.min >= 0 || sc.max <= 0 || v.includes(0)) return;
+        const step = v[1] - v[0];
+        const lo = Math.floor(sc.min / step) * step, hi = Math.ceil(sc.max / step) * step;
+        sc.ticks = [];
+        for (let x = lo; x <= hi + step / 2; x += step) sc.ticks.push({ value: Math.round(x / step) * step });
+        sc.min = lo; sc.max = hi;
+    }
+    const zeroGrid = (color, width = 1) => ({ color: c => (c.tick?.value === 0 ? '#000' : color), lineWidth: c => (c.tick?.value === 0 ? 1 : width) });
+
     // Adds a point wherever the line crosses zero, so each segment sits wholly
     // above or below it and can be coloured by sign. Added points carry cross.
     function splitAtZero(pts) {
@@ -346,6 +359,17 @@ const Stock = (() => {
                     .map(m => ({ x: dayNum(monthEnd(m.ym)), y: m.closing }))
                     .filter(pt => pt.x > last.x && pt.y != null)));
                 pts.forEach(pt => { xMax = Math.max(xMax, pt.x); });
+                // The other two scenarios sit behind the selected one, faint.
+                if (on) for (const [sk, sl] of [['avg', 'Average'], ['good', 'Good +10%'], ['great', 'Great +20%']]) {
+                    if (sk === scenario || !pj.scenarios[sk]) continue;
+                    datasets.push({
+                        label: sl, data: [last].concat(pj.scenarios[sk].map(m => ({ x: dayNum(monthEnd(m.ym)), y: m.closing }))
+                            .filter(pt => pt.x > last.x && pt.y != null)),
+                        borderColor: p.accent + '4d', borderWidth: 1.25, borderDash: [4, 4],
+                        pointRadius: 0, pointHoverRadius: 3, pointHoverBackgroundColor: p.accent + '80',
+                        tension: 0, order: 2, ghost: true,
+                    });
+                }
                 datasets.push({
                     label: k.name + ' · projected (' + SC_LABEL + ')', data: pts,
                     borderColor: on ? p.accent : p.dim, borderWidth: on ? 2 : 1.5, borderDash: [6, 4],
@@ -378,12 +402,14 @@ const Stock = (() => {
             annotations.today = { type: 'line', xMin: dayNum(today), xMax: dayNum(today), borderColor: p.base, borderWidth: 1,
                 label: { display: true, content: 'Today', position: 'start', backgroundColor: 'transparent', color: p.ink, font: { size: 10 } } };
         }
-        if (proj && sel && sel.id === SHIPMENT_PRODUCT_ID) {
-            (proj.scenarios[scenario] || proj.scenarios.avg).forEach((m, i) => {
-                if (!m.incoming) return;
-                const x = dayNum(monthEnd(m.ym));
+        // "Shipment #43" → "#43", as the Imports chart labels them.
+        const shipTag = note => String(note || '').replace(/^Shipment\s+/i, '');
+        if (proj && sel) {
+            (lv.pendingShipments || []).filter(s => s.itemId === sel.id && s.eta && (!today || s.eta > today)).forEach((s, i) => {
+                const x = dayNum(s.eta);
+                if (x > xMax) return;
                 annotations['in' + i] = { type: 'line', xMin: x, xMax: x, borderColor: p.annot, borderWidth: 1, borderDash: [2, 3],
-                    label: { ...flagLabel, content: `+${fmtNum(m.incoming)} landing` } };
+                    label: { ...flagLabel, content: `${shipTag(s.note)} · +${fmtNum(s.kg)}` } };
             });
         }
         // One marker per day: same-day events add up instead of overprinting.
@@ -394,12 +420,12 @@ const Stock = (() => {
             if (x < xMin) continue;
             const kind = ev.kind === 'receipt' ? 'Received' : ev.kind[0].toUpperCase() + ev.kind.slice(1);
             const e = evByDay[x] || (evByDay[x] = { qty: 0, kinds: new Set() });
-            e.qty += Number(ev.qty) || 0; e.kinds.add(kind);
+            e.qty += Number(ev.qty) || 0; e.kinds.add(ev.kind === 'receipt' && /^Shipment\s+#/i.test(ev.note || '') ? shipTag(ev.note) : kind);
         }
         Object.entries(evByDay).forEach(([x, e], i) => {
             if (!e.qty) return;
             annotations['ev' + i] = { type: 'line', xMin: +x, xMax: +x, borderColor: p.annot, borderWidth: 1, borderDash: [2, 3],
-                label: { ...flagLabel, content: `${[...e.kinds].join(' + ')} ${e.qty > 0 ? '+' : ''}${fmtNum(e.qty)}` } };
+                label: { ...flagLabel, content: `${[...e.kinds].join(' + ')} · ${e.qty > 0 ? '+' : ''}${fmtNum(e.qty)}` } };
         });
         if (trajectoryChart) { trajectoryChart.destroy(); trajectoryChart = null; }
         trajectoryChart = new Chart(canvas.getContext('2d'), {
@@ -420,7 +446,7 @@ const Stock = (() => {
                     x: { type: 'linear', min: xMin, max: xMax, grid: { display: false }, border: { color: p.base },
                          afterBuildTicks: sc => { sc.ticks = ticks.map(v => ({ value: v })); },
                          ticks: { color: p.ink, autoSkip: false, maxRotation: 0, callback: v => tickLabel(v) } },
-                    y: { beginAtZero: true, grid: { color: c => (c.tick?.value === 0 ? p.base : p.grid), lineWidth: c => (c.tick?.value === 0 ? 1.5 : 1) }, border: { display: false }, ticks: { color: p.ink, callback: v => fmtNum(v) }, title: { display: true, text: sel?.unit || 'kg', color: p.ink } },
+                    y: { beginAtZero: true, grid: zeroGrid(p.grid), afterBuildTicks: zeroTicks, border: { display: false }, ticks: { color: p.ink, callback: v => fmtNum(v) }, title: { display: true, text: sel?.unit || 'kg', color: p.ink } },
                 },
             },
         });
