@@ -99,8 +99,8 @@ const Stock = (() => {
     // The Hub is light-only; only an explicit data-theme="dark" flips the chart palette.
     const isDark = () => document.documentElement.dataset.theme === 'dark';
     const palette = () => isDark()
-        ? { accent: '#3987e5', dim: '#5a5a57', ink: '#c3c2b7', grid: '#2c2c2a', base: '#383835', warn: '#fab219', annot: '#9085e9' }
-        : { accent: '#2a78d6', dim: '#c3c2b7', ink: '#52514e', grid: '#e1e0d9', base: '#c3c2b7', warn: '#fab219', annot: '#4a3aa7' };
+        ? { accent: '#3987e5', dim: '#5a5a57', ink: '#c3c2b7', grid: '#2c2c2a', base: '#383835', warn: '#fab219', annot: '#9085e9', neg: '#ef4444', negFill: 'rgba(239,68,68,0.16)' }
+        : { accent: '#2a78d6', dim: '#c3c2b7', ink: '#52514e', grid: '#e1e0d9', base: '#c3c2b7', warn: '#fab219', annot: '#4a3aa7', neg: '#dc2626', negFill: 'rgba(220,38,38,0.10)' };
 
     // ════════════════════════════════════════════════════════════════════
     //  WAREHOUSE — Dashboard + Counts
@@ -295,6 +295,21 @@ const Stock = (() => {
     const dayStr = n => new Date(n * 86400000).toISOString().slice(0, 10);
     const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+    // Adds a point wherever the line crosses zero, so each segment sits wholly
+    // above or below it and can be coloured by sign. Added points carry cross.
+    function splitAtZero(pts) {
+        const out = [];
+        pts.forEach((pt, i) => {
+            const prev = pts[i - 1];
+            if (prev && (prev.y < 0) !== (pt.y < 0) && prev.y !== 0 && pt.y !== 0) {
+                const x = prev.x + (pt.x - prev.x) * (prev.y / (prev.y - pt.y));
+                out.push({ x, y: 0, cross: true });
+            }
+            out.push(pt);
+        });
+        return out;
+    }
+
     function drawTrajectory(canvas, key, histories, selectedId, lv, scenario = 'avg') {
         if (!canvas || typeof Chart === 'undefined') return;
         const p = palette();
@@ -306,29 +321,36 @@ const Stock = (() => {
         const sel = lv.items.find(i => i.id === selectedId);
         const datasets = [];
         let xMin = Infinity, xMax = -Infinity;
+        // The selected item turns red below zero: line, hover dot and a tinted band.
+        const signed = on => on ? {
+            segment: { borderColor: c => (c.p0.parsed.y < 0 || c.p1.parsed.y < 0) ? p.neg : undefined },
+            pointHoverBackgroundColor: c => (c.raw?.y < 0 ? p.neg : p.accent),
+            pointHoverRadius: c => (c.raw?.cross ? 0 : 4),
+            fill: { target: { value: 0 }, above: 'transparent', below: p.negFill },
+        } : {};
         for (const k of key) {
             const h = histories[k.id];
             const on = k.id === selectedId;
-            const actual = (h?.series || []).filter(s => s.onHand != null).map(s => ({ x: dayNum(s.date), y: s.onHand }));
+            const actual = splitAtZero((h?.series || []).filter(s => s.onHand != null).map(s => ({ x: dayNum(s.date), y: s.onHand })));
             actual.forEach(pt => { xMin = Math.min(xMin, pt.x); xMax = Math.max(xMax, pt.x); });
             datasets.push({
                 label: k.name, data: actual,
                 borderColor: on ? p.accent : p.dim, borderWidth: on ? 2 : 1.5,
                 pointRadius: 0, pointHoverRadius: 4, pointHoverBackgroundColor: on ? p.accent : p.dim,
-                tension: 0, order: on ? 0 : 1,
+                tension: 0, order: on ? 0 : 1, ...signed(on),
             });
             const pj = h?.projection && !h.projection.beforeEpoch ? h.projection : null;
             const last = actual[actual.length - 1];
             if (pj && last) {
-                const pts = [last].concat((pj.scenarios[scenario] || pj.scenarios.avg)
+                const pts = splitAtZero([last].concat((pj.scenarios[scenario] || pj.scenarios.avg)
                     .map(m => ({ x: dayNum(monthEnd(m.ym)), y: m.closing }))
-                    .filter(pt => pt.x > last.x && pt.y != null));
+                    .filter(pt => pt.x > last.x && pt.y != null)));
                 pts.forEach(pt => { xMax = Math.max(xMax, pt.x); });
                 datasets.push({
                     label: k.name + ' · projected (' + SC_LABEL + ')', data: pts,
                     borderColor: on ? p.accent : p.dim, borderWidth: on ? 2 : 1.5, borderDash: [6, 4],
                     pointRadius: 0, pointHoverRadius: 4, pointHoverBackgroundColor: on ? p.accent : p.dim,
-                    tension: 0, order: on ? 0 : 1,
+                    tension: 0, order: on ? 0 : 1, ...signed(on),
                 });
             }
         }
@@ -388,8 +410,9 @@ const Stock = (() => {
                 interaction: { mode: 'nearest', axis: 'x', intersect: false },
                 plugins: {
                     legend: { display: true, position: 'bottom', labels: { boxWidth: 10, boxHeight: 2, color: p.ink, font: { size: 11 }, usePointStyle: false } },
-                    tooltip: { callbacks: {
-                        title: it => { const d = dayStr(it[0].parsed.x); return it[0].dataset.borderDash ? 'End of ' + MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : fmtDate(d); },
+                    tooltip: { filter: it => !it.raw?.cross, callbacks: {
+                        labelColor: it => { const c = it.raw?.y < 0 && it.dataset.order === 0 ? p.neg : it.dataset.borderColor; return { borderColor: c, backgroundColor: c }; },
+                        title: it => { if (!it.length) return ''; const d = dayStr(it[0].parsed.x); return it[0].dataset.borderDash ? 'End of ' + MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : fmtDate(d); },
                         label: it => ` ${it.dataset.label}: ${fmtNum(it.parsed.y)} ${sel?.unit || 'kg'}` } },
                     annotation: { annotations },
                 },
@@ -397,7 +420,7 @@ const Stock = (() => {
                     x: { type: 'linear', min: xMin, max: xMax, grid: { display: false }, border: { color: p.base },
                          afterBuildTicks: sc => { sc.ticks = ticks.map(v => ({ value: v })); },
                          ticks: { color: p.ink, autoSkip: false, maxRotation: 0, callback: v => tickLabel(v) } },
-                    y: { beginAtZero: true, grid: { color: p.grid }, border: { display: false }, ticks: { color: p.ink, callback: v => fmtNum(v) }, title: { display: true, text: sel?.unit || 'kg', color: p.ink } },
+                    y: { beginAtZero: true, grid: { color: c => (c.tick?.value === 0 ? p.base : p.grid), lineWidth: c => (c.tick?.value === 0 ? 1.5 : 1) }, border: { display: false }, ticks: { color: p.ink, callback: v => fmtNum(v) }, title: { display: true, text: sel?.unit || 'kg', color: p.ink } },
                 },
             },
         });
