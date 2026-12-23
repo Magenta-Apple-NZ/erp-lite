@@ -43,6 +43,19 @@ export function xeroErrorText(body) {
             ? `Xero's network refused the request (Access Denied${ref ? ', reference ' + ref : ''})`
             : 'Xero returned an error page';
     }
+    // A Xero ValidationException echoes the whole invoice back and puts the
+    // reasons last, under each element's ValidationErrors: lift those out.
+    try {
+        const j = JSON.parse(s);
+        const msgs = [];
+        for (const el of j.Elements || []) {
+            for (const v of el.ValidationErrors || []) msgs.push(v.Message);
+            for (const li of el.LineItems || []) for (const v of li.ValidationErrors || []) msgs.push(v.Message);
+        }
+        const uniq = [...new Set(msgs.filter(Boolean))];
+        if (uniq.length) return uniq.join('; ');
+        if (j.Message || j.Detail) return String(j.Detail || j.Message);
+    } catch { /* not JSON */ }
     return s.slice(0, 300);
 }
 

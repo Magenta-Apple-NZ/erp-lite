@@ -101,9 +101,9 @@ export async function onRequestPost({ env, request }) {
         // Cache was cold or missed — ask Xero directly by name. The customers
         // cache only warms when the typeahead is opened and expires hourly, so
         // a placeholder/legacy order often reaches here unresolved. A live
-        // SearchTerm lookup removes that dependency. Skipped for export orders
-        // (handled by on-the-fly contact creation below).
-        if (!UUID_RE.test(contactId) && order.customer?.name && !order.customer?.isExport) {
+        // SearchTerm lookup removes that dependency. Export orders search too,
+        // so a retry reuses the contact an earlier attempt created.
+        if (!UUID_RE.test(contactId) && order.customer?.name) {
             const wanted = order.customer.name.trim().toLowerCase();
             const searchResp = await fetch(
                 'https://api.xero.com/api.xro/2.0/Contacts?SearchTerm=' +
