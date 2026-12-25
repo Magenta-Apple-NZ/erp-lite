@@ -3580,6 +3580,7 @@ select.store-cell { cursor: pointer; }
 @media (max-width: 900px) {
     .sales-charts-row { grid-template-columns: 1fr; }
     .sales-store-controls { width: 100%; }
+    .sales-store-head { flex-wrap: wrap; }
 }
 
 /* ── Sales: LY% badge ── */

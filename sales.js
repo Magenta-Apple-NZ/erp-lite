@@ -609,7 +609,7 @@ const SalesView = (() => {
             }).join('') : `<tr><td colspan="${3 + (showCust ? 1 : 0) + (showBranch ? 1 : 0) + 1}" style="text-align:center;color:#94a3b8;padding:1rem">No sales in this date range.</td></tr>`;
 
             el.innerHTML = `
-            <div class="cat-section-head">
+            <div class="cat-section-head sales-store-head">
                 <div>
                     <h2 class="cat-title">Top Stores</h2>
                     <p class="cat-sub">By kg ordered in the selected range. LY% = this range vs the same range last year.</p>
